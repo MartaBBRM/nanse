@@ -33,6 +33,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 
+[project.scripts]
+nanse = "nanse._cli:main"
+
 [project.urls]
 Source = "https://github.com/MartaBBRM/nanse"
 Issues = "https://github.com/MartaBBRM/nanse/issues"

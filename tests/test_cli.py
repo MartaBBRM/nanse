@@ -9,8 +9,6 @@ import pytest
 from nanse import Architecture, Tensor, predict_legacy
 from nanse._cli import _bits_per_weight, main
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
-
 _MODELS = Path(__file__).parent / "data" / "models"
 
 
