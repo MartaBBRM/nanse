@@ -162,15 +162,9 @@ Tensor types and their sizes are those of llama.cpp at commit `71cc0a444`.
 
 ## Why the name Nanse?
 
-Nanše, or Nanshe, is a Sumerian goddess of the city-state of Lagash. She kept weights and
-measures honest: [her hymn](https://etcsl.orinst.ox.ac.uk/cgi-bin/etcsl.cgi?text=t.4.14.1)
-(lines 137–153) counts among wrongdoers whoever puts a small weight in place of a large
-one. She also read dreams. Gudea, ruler of Lagash, dreamed of a warrior holding a tablet
-of lapis lazuli; Nanše told him it was the god Nindub, putting on the tablet the plan of
-the temple Gudea was to build
-([Gudea Cylinder A](https://etcsl.orinst.ox.ac.uk/cgi-bin/etcsl.cgi?text=t.2.1.7),
-lines 124–151). She read the building before it stood. Nanse weighs a file honestly
-before it is made.
+Nanše, or Nanshe, is the Sumerian goddess of the sea, of justice, of honest weights and
+measures, and of prophetic dreams. Nanse weighs a file honestly before it exists, from
+the model's config.
 
 ## Development
 
