@@ -10,7 +10,7 @@ from typing import BinaryIO
 from nanse._errors import InvalidFileError, NanseError
 from nanse._ggml import LLAMA_CPP, REMOVED, TYPES
 from nanse._messages import amount, number, shown
-from nanse._tensor import MOST_DIMENSIONS, Tensor
+from nanse._tensor import MOST_DIMENSIONS, MOST_WEIGHTS, Tensor
 
 # Limits and checks follow llama.cpp's gguf.cpp and model loader at _ggml.LLAMA_CPP.
 
@@ -25,7 +25,6 @@ _LONGEST_KEY = 65_535
 _LONGEST_TENSOR_NAME = 63
 _LONGEST_TEXT = 1 << 30
 _MOST_IN_ARRAY = 1 << 30
-_LARGEST = 2**63 - 1
 _ALIGNMENT_KEY = b"general.alignment"
 _DEFAULT_ALIGNMENT = 32
 
@@ -300,11 +299,11 @@ def _read_tensors(header: _Header, count: int) -> list[tuple[str, Tensor, int]]:
 
 def _described(name: str, shape: tuple[int, ...], kind: int) -> Tensor:
     """Check a tensor's shape and type as llama.cpp does, and make the Tensor."""
-    if any(length > _LARGEST for length in shape):
+    if any(length > MOST_WEIGHTS for length in shape):
         msg = f"tensor {shown(name)} has a dimension of 2**63 or more"
         raise InvalidFileError(msg)
     # As in llama.cpp, a zero after the first length does not hide an overflow.
-    if shape and shape[0] * math.prod(max(length, 1) for length in shape[1:]) > _LARGEST:
+    if shape and shape[0] * math.prod(max(length, 1) for length in shape[1:]) > MOST_WEIGHTS:
         msg = f"tensor {shown(name)} has a shape whose weights pass 2**63 - 1"
         raise InvalidFileError(msg)
     if kind in REMOVED:

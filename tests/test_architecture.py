@@ -280,14 +280,12 @@ class TestLimits:
     def test_512_layers_is_as_many_as_llama_cpp_loads(self) -> None:
         assert Architecture(**_sizes(layers=512)).layers == 512
 
-    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
     @pytest.mark.parametrize(("layers", "written"), [(513, "513"), (10**7, "10000000")])
     def test_more_layers_than_llama_cpp_loads(self, layers: int, written: str) -> None:
         with pytest.raises(InvalidModelError) as error:
             Architecture(**_sizes(layers=layers))
         assert str(error.value) == f"layers is {written}, more than the 512 llama.cpp loads"
 
-    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
     def test_a_config_of_too_many_layers_is_refused_before_any_tensor_is_made(self) -> None:
         with pytest.raises(InvalidModelError) as error:
             Architecture.from_config(_config(num_hidden_layers=10**7))
@@ -297,7 +295,6 @@ class TestLimits:
     def test_key_value_heads_that_split_the_heads_evenly(self, kv_heads: int) -> None:
         assert Architecture(**_sizes(heads=9, kv_heads=kv_heads)).kv_heads == kv_heads
 
-    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
     @pytest.mark.parametrize("kv_heads", [2, 4, 18, 20])
     def test_key_value_heads_that_do_not(self, kv_heads: int) -> None:
         with pytest.raises(InvalidModelError) as error:
@@ -312,7 +309,6 @@ class TestLimits:
         model = Architecture(**_sizes(embedding=64897, vocabulary=142123242012031))
         assert model.vocabulary * model.embedding == 2**63 - 1
 
-    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
     @pytest.mark.parametrize(
         ("changes", "weights"),
         [

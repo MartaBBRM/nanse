@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from nanse._errors import InvalidModelError
 from nanse._messages import number, shown, type_name, written
+from nanse._tensor import MOST_WEIGHTS
 
 # The llama.cpp files the rules below come from, at _ggml.LLAMA_CPP: conversion/llama.py,
 # qwen.py and gemma.py, and gguf-py/gguf/constants.py for the names.
@@ -57,6 +58,9 @@ _ALWAYS_TIED = {"gemma2"}
 # RoPE scaled the Llama 3 way.
 _LLAMA_CONVERTER = {"llama", "mistral"}
 
+# llama.cpp loads at most this many layers (LLAMA_MAX_LAYERS, src/llama-hparams.h).
+_MOST_LAYERS = 512
+
 _SIZES = ("layers", "embedding", "feed_forward", "heads", "kv_heads", "head", "vocabulary")
 
 
@@ -70,7 +74,9 @@ class Architecture:
 
     Raises:
         TypeError: A size is not an int, or a flag not a bool.
-        InvalidModelError: The model type is not one Nanse knows, or a size is not positive.
+        InvalidModelError: The model type is not one Nanse knows, a size is not positive,
+            there are more than 512 layers, the heads do not split evenly over the
+            key-value heads, or a tensor would hold more than 2**63 - 1 weights.
 
     Example:
         >>> config = {"architectures": ["LlamaForCausalLM"], "model_type": "llama",
@@ -95,7 +101,12 @@ class Architecture:
     rope_factors: bool
 
     def __post_init__(self) -> None:
-        """Check the model type, the sizes and the flags."""
+        """Check the model type, the sizes and the flags, then the limits of llama.cpp."""
+        self._check_values()
+        self._check_limits()
+
+    def _check_values(self) -> None:
+        """Check the model type, that sizes are positive ints, and that flags are bools."""
         if not isinstance(self.model_type, str):
             msg = f"model_type must be a str, not {type_name(self.model_type)}"
             raise TypeError(msg)
@@ -115,6 +126,28 @@ class Architecture:
             if type(getattr(self, field)) is not bool:
                 msg = f"{field} must be a bool, not {type_name(getattr(self, field))}"
                 raise TypeError(msg)
+
+    def _check_limits(self) -> None:
+        """Refuse what llama.cpp cannot load or run, before any tensor is made."""
+        if self.layers > _MOST_LAYERS:
+            msg = f"layers is {number(self.layers)}, more than the {_MOST_LAYERS} llama.cpp loads"
+            raise InvalidModelError(msg)
+        # Attention multiplies each key-value head with as many heads (ggml_can_mul_mat).
+        if self.heads % self.kv_heads:
+            msg = (
+                f"{number(self.heads)} heads do not split evenly over"
+                f" {number(self.kv_heads)} key-value heads, as attention in llama.cpp needs"
+            )
+            raise InvalidModelError(msg)
+        # Every matrix has rows or columns of the embedding's length, so the largest holds
+        # that many times the longest of the other lengths.
+        largest = self.embedding * max(self.vocabulary, self.feed_forward, self.heads * self.head)
+        if largest > MOST_WEIGHTS:
+            msg = (
+                f"the largest tensor would hold {number(largest)} weights,"
+                " more than the 2**63 - 1 llama.cpp counts"
+            )
+            raise InvalidModelError(msg)
 
     @classmethod
     def from_config(cls, config: Mapping[str, object]) -> Architecture:

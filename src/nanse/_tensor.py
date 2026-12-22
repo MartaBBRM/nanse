@@ -11,6 +11,8 @@ from nanse._ggml import BY_NAME
 from nanse._messages import amount, number, shown, type_name
 
 MOST_DIMENSIONS = 4
+# llama.cpp counts the weights of a tensor in a signed 64-bit number.
+MOST_WEIGHTS = 2**63 - 1
 
 
 @dataclass(frozen=True, slots=True)
