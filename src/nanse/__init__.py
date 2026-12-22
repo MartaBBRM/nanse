@@ -9,7 +9,7 @@ from nanse._errors import (
     UnsupportedQuantizationError,
 )
 from nanse._gguf import read_gguf
-from nanse._predict import predict
+from nanse._predict import predict, predict_legacy
 from nanse._tensor import Tensor
 
 __version__ = "0.1.0.dev0"
@@ -24,6 +24,7 @@ __all__ = [
     "UnsupportedQuantizationError",
     "__version__",
     "predict",
+    "predict_legacy",
     "read_gguf",
 ]
 

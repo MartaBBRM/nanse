@@ -7,7 +7,14 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from nanse import Architecture, Tensor, UnsupportedQuantizationError, predict
+from nanse import (
+    Architecture,
+    InvalidModelError,
+    Tensor,
+    UnsupportedQuantizationError,
+    predict,
+    predict_legacy,
+)
 
 _DATA = Path(__file__).parent / "data"
 # Real models: config.json, and for each label the shape and type of every tensor in a file
@@ -20,6 +27,13 @@ _MADE_HERE = sorted((_DATA / "made_here").glob("*.json"))
 # their number (ab3d71f97, 2024-11-01). The other files are older: the same number of
 # attn_v and ffn_down tensors get more bits in them, but not always the same ones.
 _PICKED_BY_NUMBER = {"Qwen3-0.6B", "Qwen3-4B", "Qwen3-8B"}
+# Published files made before b3999 (2024-10-31), when llama.cpp met layers in the order of
+# the converted file: all but the Qwen3 files and gemma-2-2b-it. The gemma-2-2b-it file
+# was converted from Google's repository, which keeps the model in two safetensors files;
+# the config and weight map here come from a copy in one file, so their order differs.
+_PICKED_IN_FILE_ORDER = sorted(
+    {path.stem for path in _MODELS} - _PICKED_BY_NUMBER - {"gemma-2-2b-it"}
+)
 _LABELS = ("Q4_K_M", "Q5_K_M")
 
 
@@ -84,6 +98,138 @@ def test_every_tensor_of_a_published_file_made_since_layers_are_picked_by_number
 ) -> None:
     model = _model(name)
     assert predict(Architecture.from_config(model["config"]), label) == _published(model, label)
+
+
+@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
+@pytest.mark.parametrize("label", _LABELS)
+@pytest.mark.parametrize("name", _PICKED_IN_FILE_ORDER)
+def test_every_tensor_of_a_published_file_made_before_layers_were_picked_by_number(
+    name: str, label: str
+) -> None:
+    model = _model(name)
+    predicted = predict_legacy(
+        Architecture.from_config(model["config"]), label, model["weight_map"]
+    )
+    assert predicted == _published(model, label)
+
+
+def _more_bits(tensors: dict[str, Tensor], kind: str, layers: int) -> set[int]:
+    return {
+        layer for layer in range(layers) if tensors[f"blk.{layer}.{kind}.weight"].type == "Q6_K"
+    }
+
+
+def _weight_map(
+    layers: int, file_of: dict[tuple[int, str], str], default: str = "model.safetensors"
+) -> dict[str, str]:
+    """A weight map with every layer's v_proj and down_proj, in `default` unless said."""
+    return {
+        f"model.layers.{layer}.{source}.weight": file_of.get((layer, source), default)
+        for layer in range(layers)
+        for source in ("self_attn.v_proj", "mlp.down_proj")
+    }
+
+
+@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
+class TestLegacy:
+    def test_layers_of_one_file_are_met_in_alphabetical_order(self) -> None:
+        # Met as 0, 1, 10, 11, ..., 15, 2, ..., 9; use_more_bits picks the counts 0, 1, 4,
+        # 7, 10, 13, 14 and 15 of 16.
+        model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
+        for weight_map in (None, _weight_map(16, {})):
+            tensors = predict_legacy(model, "Q4_K_M", weight_map)
+            assert _more_bits(tensors, "ffn_down", 16) == {0, 1, 4, 7, 8, 9, 12, 15}
+            assert _more_bits(tensors, "attn_v", 16) == {0, 1, 4, 7, 8, 9, 12, 15}
+
+    def test_files_are_met_in_the_order_of_their_names(self) -> None:
+        # Layers 8 to 15 in the first file, met as 10, ..., 15, 8, 9, then 0 to 7.
+        file_of = {
+            (layer, source): "model-00001-of-00002.safetensors"
+            for layer in range(8, 16)
+            for source in ("self_attn.v_proj", "mlp.down_proj")
+        }
+        weight_map = _weight_map(16, file_of, "model-00002-of-00002.safetensors")
+        model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
+        tensors = predict_legacy(model, "Q5_K_M", weight_map)
+        assert _more_bits(tensors, "ffn_down", 16) == {2, 5, 6, 7, 9, 10, 11, 14}
+
+    def test_attn_v_and_ffn_down_are_counted_apart(self) -> None:
+        # The v_proj of layer 0 alone is in the second file, so it is the last attn_v met.
+        weight_map = _weight_map(
+            8,
+            {(0, "self_attn.v_proj"): "model-00002-of-00002.safetensors"},
+            "model-00001-of-00002.safetensors",
+        )
+        model = _architecture(layers=8, embedding=512, heads=8, kv_heads=4)
+        tensors = predict_legacy(model, "Q4_K_M", weight_map)
+        assert _more_bits(tensors, "ffn_down", 8) == {0, 3, 6, 7}
+        assert _more_bits(tensors, "attn_v", 8) == {0, 1, 4, 7}
+
+    def test_other_tensors_of_the_weight_map_change_nothing(self) -> None:
+        model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
+        weight_map = {
+            **_weight_map(16, {}),
+            "model.embed_tokens.weight": "a.safetensors",
+            "model.layers.0.self_attn.q_proj.weight": "z.safetensors",
+            "model.layers.01.mlp.down_proj.weight": "a.safetensors",
+        }
+        assert predict_legacy(model, "Q4_K_M", weight_map) == predict_legacy(model, "Q4_K_M")
+
+    def test_only_the_layers_of_attn_v_and_ffn_down_change(self) -> None:
+        # Layers 8, 9 and 12 get more bits by file order, 10, 13 and 14 by number.
+        model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
+        old, new = predict_legacy(model, "Q4_K_M"), predict(model, "Q4_K_M")
+        assert {name for name in new if old[name] != new[name]} == {
+            f"blk.{layer}.{kind}.weight"
+            for layer in (8, 9, 10, 12, 13, 14)
+            for kind in ("attn_v", "ffn_down")
+        }
+
+    @pytest.mark.parametrize(
+        ("weight_map", "message"),
+        [
+            (
+                {
+                    name: file
+                    for name, file in _weight_map(16, {}).items()
+                    if name != "model.layers.3.self_attn.v_proj.weight"
+                },
+                "the weight map has no model.layers.3.self_attn.v_proj.weight",
+            ),
+            (
+                {
+                    name: file
+                    for name, file in _weight_map(16, {}).items()
+                    if "down_proj" not in name
+                },
+                "the weight map has no model.layers.0.mlp.down_proj.weight",
+            ),
+            (
+                {**_weight_map(16, {}), "model.layers.16.mlp.down_proj.weight": "x"},
+                (
+                    "the weight map names model.layers.16.mlp.down_proj.weight,"
+                    " but the model has 16 layers"
+                ),
+            ),
+        ],
+        ids=["no v_proj of a layer", "no down_proj at all", "a layer too many"],
+    )
+    def test_a_weight_map_of_another_model(self, weight_map: dict[str, str], message: str) -> None:
+        model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
+        with pytest.raises(InvalidModelError) as error:
+            predict_legacy(model, "Q4_K_M", weight_map)
+        assert str(error.value) == message
+
+    def test_a_weight_map_that_is_not_a_mapping(self) -> None:
+        with pytest.raises(TypeError) as error:
+            predict_legacy(_architecture(), "Q4_K_M", ["model.safetensors"])  # type: ignore[arg-type]
+        assert str(error.value) == "the weight map must be a mapping, such as a dict, not list"
+
+    def test_the_label_and_model_are_checked_as_in_predict(self) -> None:
+        with pytest.raises(UnsupportedQuantizationError):
+            predict_legacy(_architecture(), "Q4_0")
+        with pytest.raises(TypeError):
+            predict_legacy({}, "Q4_K_M")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("name", ["Meta-Llama-3.1-70B-Instruct", "Qwen2.5-72B-Instruct"])

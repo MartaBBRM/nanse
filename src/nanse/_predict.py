@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from nanse._architecture import Architecture
 from nanse._errors import UnsupportedQuantizationError
 from nanse._ggml import BY_NAME
 from nanse._messages import shown, type_name
 from nanse._tensor import Tensor
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 # The rules below are llama.cpp's src/llama-quant.cpp at _ggml.LLAMA_CPP: the base type of
 # each label, llama_tensor_get_type_impl for the tensors that get another, and
@@ -115,3 +120,10 @@ def _fitting(wanted: str, row: int) -> str:
     if fallback is None or row % BY_NAME[fallback].block:
         return _UNUSUAL_SHAPE
     return fallback
+
+
+def predict_legacy(
+    model: Architecture, quantization: str, weight_map: Mapping[str, str] | None = None
+) -> dict[str, Tensor]:
+    """Predict a file made by llama.cpp before b3999 (2024-10-31), as many published ones are."""
+    raise NotImplementedError
