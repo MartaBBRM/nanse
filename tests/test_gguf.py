@@ -536,7 +536,6 @@ class TestFiles:
             header.take(8)
         assert str(error.value) == "the file ended inside its header"
 
-    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no guard")
     @pytest.mark.parametrize(
         "change",
         [
@@ -555,7 +554,6 @@ class TestFiles:
         _change_while_read(path, monkeypatch, lambda: change(path))
         assert _refused_as_is(path) == "the file changed while it was read"
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: no guard")
     def test_a_change_is_blamed_before_an_error_found_in_what_was_read(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

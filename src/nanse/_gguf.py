@@ -69,18 +69,39 @@ def read_gguf(path: str | os.PathLike[str]) -> dict[str, Tensor]:
         if not stat.S_ISREG(found.st_mode):
             msg = "the path does not lead to a regular file"
             raise InvalidFileError(msg)
-        header = _Header(file, found.st_size)
-        _check_start(header)
-        tensor_count = header.number(8)
-        entry_count = header.number(8)
-        _refuse_more_than_fits(
-            entry_count, _SMALLEST_ENTRY, ("metadata entry", "metadata entries"), header
-        )
-        alignment = _read_metadata(header, entry_count)
-        _refuse_more_than_fits(tensor_count, _SMALLEST_TENSOR, ("tensor", "tensors"), header)
-        tensors = _read_tensors(header, tensor_count)
-        _check_layout(tensors, _padded(file.tell(), alignment), alignment, found.st_size)
-        return {name: tensor for name, tensor, _ in tensors}
+        # A header holds the tokenizer, megabytes read piece by piece; a file rewritten
+        # meanwhile could give a header of two versions that passes every check.
+        try:
+            return _read(file, found.st_size)
+        finally:
+            if _version(os.fstat(file.fileno())) != _version(found):
+                msg = "the file changed while it was read"
+                raise InvalidFileError(msg)
+
+
+def _read(file: BinaryIO, size: int) -> dict[str, Tensor]:
+    """Read the header of an open file of `size` bytes."""
+    header = _Header(file, size)
+    _check_start(header)
+    tensor_count = header.number(8)
+    entry_count = header.number(8)
+    _refuse_more_than_fits(
+        entry_count, _SMALLEST_ENTRY, ("metadata entry", "metadata entries"), header
+    )
+    alignment = _read_metadata(header, entry_count)
+    _refuse_more_than_fits(tensor_count, _SMALLEST_TENSOR, ("tensor", "tensors"), header)
+    tensors = _read_tensors(header, tensor_count)
+    _check_layout(tensors, _padded(file.tell(), alignment), alignment, size)
+    return {name: tensor for name, tensor, _ in tensors}
+
+
+def _version(found: os.stat_result) -> tuple[int, int, int]:
+    """Tell versions of a file apart: ctime moves with any change, even one hiding a write.
+
+    A write in the same tick of a coarse clock as the change before it, keeping the size,
+    can go unseen; on Windows ctime is when the file was made.
+    """
+    return found.st_size, found.st_mtime_ns, found.st_ctime_ns
 
 
 def _without_waiting(path: str, flags: int) -> int:
