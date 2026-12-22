@@ -276,6 +276,66 @@ def test_a_class_nanse_does_not_read_for_the_model_type(
     )
 
 
+class TestLimits:
+    def test_512_layers_is_as_many_as_llama_cpp_loads(self) -> None:
+        assert Architecture(**_sizes(layers=512)).layers == 512
+
+    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
+    @pytest.mark.parametrize(("layers", "written"), [(513, "513"), (10**7, "10000000")])
+    def test_more_layers_than_llama_cpp_loads(self, layers: int, written: str) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture(**_sizes(layers=layers))
+        assert str(error.value) == f"layers is {written}, more than the 512 llama.cpp loads"
+
+    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
+    def test_a_config_of_too_many_layers_is_refused_before_any_tensor_is_made(self) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture.from_config(_config(num_hidden_layers=10**7))
+        assert str(error.value) == "layers is 10000000, more than the 512 llama.cpp loads"
+
+    @pytest.mark.parametrize("kv_heads", [1, 3, 9])
+    def test_key_value_heads_that_split_the_heads_evenly(self, kv_heads: int) -> None:
+        assert Architecture(**_sizes(heads=9, kv_heads=kv_heads)).kv_heads == kv_heads
+
+    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
+    @pytest.mark.parametrize("kv_heads", [2, 4, 18, 20])
+    def test_key_value_heads_that_do_not(self, kv_heads: int) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture(**_sizes(heads=9, kv_heads=kv_heads))
+        assert str(error.value) == (
+            f"9 heads do not split evenly over {kv_heads} key-value heads,"
+            " as attention in llama.cpp needs"
+        )
+
+    def test_a_tensor_of_as_many_weights_as_llama_cpp_counts(self) -> None:
+        # 2**63 - 1 = 64897 * 142123242012031 (64897 = 7 * 73 * 127).
+        model = Architecture(**_sizes(embedding=64897, vocabulary=142123242012031))
+        assert model.vocabulary * model.embedding == 2**63 - 1
+
+    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no limit")
+    @pytest.mark.parametrize(
+        ("changes", "weights"),
+        [
+            ({"embedding": 2**32, "vocabulary": 2**31}, "92233720…54775808 (19 digits)"),
+            ({"embedding": 2**40, "feed_forward": 2**40}, "12089258…74706176 (25 digits)"),
+            (
+                {"embedding": 2**33, "heads": 2**30, "kv_heads": 1, "head": 1},
+                "92233720…54775808 (19 digits)",
+            ),
+        ],
+        ids=["token embedding", "feed-forward", "attention"],
+    )
+    def test_a_tensor_of_more_weights_than_llama_cpp_counts(
+        self, changes: dict[str, int], weights: str
+    ) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture(**_sizes(**changes))
+        assert str(error.value) == (
+            f"the largest tensor would hold {weights} weights, more than the 2**63 - 1"
+            " llama.cpp counts"
+        )
+
+
 class TestRefusedArchitecture:
     @pytest.mark.parametrize(
         ("changes", "message"),
