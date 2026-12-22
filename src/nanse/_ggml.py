@@ -1,21 +1,20 @@
-"""The tensor types of ggml, the library under llama.cpp, and the bytes each one takes."""
+"""The tensor types of ggml, the library under llama.cpp, and their block sizes."""
 
 from typing import NamedTuple
 
-# Where the table below comes from, so a reader can check it against a newer llama.cpp.
+# The llama.cpp commit (2026-12-21) the table below was printed from.
 LLAMA_CPP = "71cc0a444e7dd81c600c660a3a863158bc7e2ddf"
 
 
 class GgmlType(NamedTuple):
-    """A tensor type: its name, and how many weights a block of it holds in how many bytes."""
+    """A tensor type: its name, and the weights and bytes of one block."""
 
     name: str
     block: int
     size: int
 
 
-# Every type ggml.h numbers, with ggml_blck_size and ggml_type_size as llama.cpp at
-# LLAMA_CPP (2026-12-21) gives them. Names are written as GGUF tools show them.
+# Number: (name, ggml_blck_size, ggml_type_size).
 TYPES = {
     number: GgmlType(name, block, size)
     for number, name, block, size in (
@@ -61,7 +60,7 @@ TYPES = {
 
 BY_NAME = {kind.name: kind for kind in TYPES.values()}
 
-# Types ggml once had and llama.cpp no longer loads from a file, by their old numbers.
+# Numbers of types llama.cpp no longer loads.
 REMOVED = {
     4: "Q4_2",
     5: "Q4_3",

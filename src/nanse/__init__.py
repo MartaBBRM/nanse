@@ -1,8 +1,4 @@
-"""Predict a llama.cpp GGUF file from a model's config.json, before the file exists.
-
-For now Nanse reads what a GGUF file holds: the type and shape of every tensor, and the
-bytes they take, from the header alone.
-"""
+"""Predict a llama.cpp GGUF file from a model's config.json, before the file exists."""
 
 from nanse._errors import InvalidFileError, InvalidTensorError, NanseError
 from nanse._gguf import read_gguf

@@ -1,4 +1,4 @@
-"""A tensor as llama.cpp stores it: a type and a shape, which give its bytes."""
+"""A tensor's type and shape, and the bytes they take in llama.cpp."""
 
 from __future__ import annotations
 
@@ -10,27 +10,21 @@ from nanse._errors import InvalidTensorError
 from nanse._ggml import BY_NAME
 from nanse._messages import amount, number, shown, type_name
 
-# ggml gives a tensor at most four dimensions.
 MOST_DIMENSIONS = 4
 
 
 @dataclass(frozen=True, slots=True)
 class Tensor:
-    """A tensor's type and shape, and the weights and bytes they give.
+    """A tensor's type, such as "Q4_K", and shape, row length first, as in GGUF.
 
-    The type is named as GGUF tools name it, such as "Q4_K" or "F32". The shape is
-    written as GGUF writes it, the length of a row first: a matrix of 3 rows of 4096
-    weights is (4096, 3). Its lengths are whole numbers, read through ``__index__`` so
-    that NumPy integers work, and kept as plain ints. ggml gives every tensor four
-    dimensions, the ones not written being 1, so lengths of 1 at the end are dropped, as
-    ggml_n_dims drops them, and the same tensor is equal however it was written: (4096,
-    3, 1, 1) is kept as (4096, 3), and () as (1,).
+    Lengths may be any whole numbers, NumPy's included, and are kept as ints. Trailing
+    lengths of 1 are dropped, as ggml_n_dims drops them, so (4096, 3, 1, 1) == (4096, 3).
 
     Raises:
         TypeError: The type is not a str, the shape not a tuple, or a length not a whole
-            number (a bool is not taken for one).
-        InvalidTensorError: The type is not one llama.cpp knows, the shape has more than
-            4 dimensions or a negative length, or a row is not whole blocks of the type.
+            number.
+        InvalidTensorError: The type is unknown to llama.cpp, the shape has more than 4
+            lengths or a negative one, or a row is not whole blocks of the type.
 
     Example:
         >>> tensor = Tensor("Q4_K", (4096, 3, 1, 1))
@@ -38,14 +32,13 @@ class Tensor:
         Tensor(type='Q4_K', shape=(4096, 3))
         >>> tensor.weights, tensor.size
         (12288, 6912)
-
     """
 
     type: str
     shape: tuple[int, ...]
 
     def __post_init__(self) -> None:
-        """Check the type and the shape, and keep the lengths as plain ints."""
+        """Check the type and the shape, and keep the shape as ggml sees it."""
         if not isinstance(self.type, str):
             msg = f"the type must be a str such as 'Q4_K', not {type_name(self.type)}"
             raise TypeError(msg)
@@ -76,35 +69,28 @@ class Tensor:
 
     @property
     def weights(self) -> int:
-        """Give the number of weights: the lengths of the shape multiplied.
+        """Give the number of weights.
 
         Example:
-            >>> Tensor("F32", (4096,)).weights
-            4096
-
+            >>> Tensor("F32", (4096, 2)).weights
+            8192
         """
         return math.prod(self.shape)
 
     @property
     def size(self) -> int:
-        """Give the bytes the tensor takes: whole blocks of its type, with no padding.
+        """Give the bytes the tensor takes, without padding.
 
         Example:
             >>> Tensor("Q6_K", (4096, 3)).size
             10080
-
         """
         kind = BY_NAME[self.type]
         return self.weights // kind.block * kind.size
 
 
 def _length(value: object, place: int) -> int:
-    """Read one length of a shape as a plain int, and refuse a negative one.
-
-    An int subclass counts at its own value, whatever its ``__index__`` says; other types
-    are read through ``__index__``, and one whose ``__index__`` refuses is not a whole
-    number.
-    """
+    """Read one length as an int: an int subclass at its own value, others by __index__."""
     kind = type(value)
     if issubclass(kind, bool):
         length = None
