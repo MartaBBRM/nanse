@@ -24,9 +24,12 @@ every tensor llama.cpp will write for it, before any file is made:
 
 ```
 
-Model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2` are read. On 18 models of
-these types, from SmolLM2-135M to Qwen2.5-32B, every tensor name and shape matches the
-GGUF files published for them.
+Model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2` are read. The shapes are
+those llama.cpp's converter writes at commit `71cc0a444`. For 18 models of these types,
+from SmolLM2-135M to Qwen2.5-32B, they match tensor by tensor a Q4_K_M file made with
+llama.cpp, named for each model in `tests/data/models`. Files made with other tools can
+differ: the GGUF of Qwen2.5-0.5B-Instruct that Qwen publishes has an `output.weight`,
+though the model ties it to the token embedding.
 
 ## Read a GGUF file
 
