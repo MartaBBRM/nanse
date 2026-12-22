@@ -4,88 +4,72 @@ from __future__ import annotations
 
 import math
 import os
+import stat
 from typing import BinaryIO
 
 from nanse._errors import InvalidFileError
-from nanse._files import opened
 from nanse._ggml import LLAMA_CPP, REMOVED, TYPES
 from nanse._messages import amount, number, shown
 from nanse._tensor import MOST_DIMENSIONS, Tensor
 
-# The checks below are those of llama.cpp's ggml/src/gguf.cpp and its model loader, at
-# the commit in _ggml.LLAMA_CPP, unless a comment says otherwise.
+# Limits and checks follow llama.cpp's gguf.cpp and model loader at _ggml.LLAMA_CPP.
 
 _MAGIC = b"GGUF"
-# llama.cpp reads versions 2 and 3, which lay a file out the same way, and no longer 1.
 _OLDEST_VERSION = 2
 _NEWEST_VERSION = 3
-# A version written by a machine of the other byte order comes with its low 16 bits zero.
+# A file from a machine of the other byte order reads as a version with low 16 bits zero.
 _OTHER_BYTE_ORDER = 0xFFFF
-# llama.cpp takes a key of up to 1 GiB. Nanse keeps every key to tell a repeated one, so
-# it holds keys to the 65,535 bytes GGUF's description allows, and a damaged length cannot
-# fill the memory. A tensor's name is kept to 63 bytes: llama.cpp ends it with a zero, in
-# 64.
+# llama.cpp takes keys of up to 1 GiB; GGUF's own limit keeps a damaged length from
+# filling the memory. Names end with a zero in llama.cpp's 64 bytes.
 _LONGEST_KEY = 65_535
 _LONGEST_TENSOR_NAME = 63
-# The longest text in a value, and the most values in an array, that llama.cpp reads.
 _LONGEST_TEXT = 1 << 30
 _MOST_IN_ARRAY = 1 << 30
-# A dimension, and the weights of a tensor, are signed 64-bit numbers in llama.cpp.
 _LARGEST = 2**63 - 1
 _ALIGNMENT_KEY = b"general.alignment"
 _DEFAULT_ALIGNMENT = 32
 
-# Metadata values, by the number GGUF gives their type: the size of each fixed-size one.
+# Metadata value types by number, with the size of the fixed-size ones.
 _FIXED_SIZE = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 _UINT32 = 4
 _TEXT = 8
 _ARRAY = 9
-# A text takes at least the 8 bytes of its length.
+# The fewest bytes a text, a metadata entry and a tensor's description can take.
 _SMALLEST_TEXT = 8
-# The fewest bytes a metadata entry takes (a key's length, a key of 1 byte, a type and a
-# byte of value), and a tensor's description (a name's length, the number of dimensions,
-# a type and an offset).
 _SMALLEST_ENTRY = 8 + 1 + 4 + 1
 _SMALLEST_TENSOR = 8 + 4 + 4 + 8
+# Opening a named pipe with this flag does not wait for a writer; Windows has no such flag.
+_WITHOUT_WAITING = getattr(os, "O_NONBLOCK", 0)
 
 
 def read_gguf(path: str | os.PathLike[str]) -> dict[str, Tensor]:
-    """Read the type and shape of every tensor in a GGUF file, from its header alone.
+    """Read the type and shape of every tensor in a GGUF file, in header order.
 
-    The tensors come in the order the header gives them. Only the header is read, never
-    the weights, so a file of many gigabytes is read in a moment. A file is read if
-    llama.cpp would load it as far as its header and layout go: versions 2 and 3 of GGUF,
-    in this machine's byte order, every tensor of a type llama.cpp knows, each tensor
-    where llama.cpp expects it, and all of them inside the file. Nanse is stricter
-    in two ways: a metadata key may have at most 65,535 bytes, as GGUF's description says,
-    where llama.cpp takes up to 1 GiB; and a tensor's name must be UTF-8 text, as it is
-    given back as a str, where llama.cpp takes any bytes. What the tensors hold, and the
-    metadata, are not checked.
+    Only the header is read. The file is checked as llama.cpp checks it on load, except
+    that keys may have at most 65,535 bytes and tensor names must be UTF-8.
 
     Raises:
-        InvalidFileError: The file is damaged, is not GGUF, or is one llama.cpp does not
-            load, such as one with a type it has removed. A file that changes while it is
-            read, as far as its size and times show, is refused too, and so is a path that
-            leads to anything but a regular file, such as a pipe.
-        OSError: The path cannot be opened as a file at all.
+        InvalidFileError: The file is damaged, is not a regular file, or is one llama.cpp
+            would not load.
+        OSError: The path cannot be opened.
 
     Example:
         >>> import struct, tempfile
-        >>> def text(value):
-        ...     return struct.pack("<Q", len(value)) + value
-        >>> header = b"GGUF" + struct.pack("<IQQ", 3, 1, 0)
-        >>> # One tensor: 2 dimensions, 256 by 3, of type 12 (Q4_K), at byte 0 of the data.
-        >>> header += text(b"blk.0.ffn_up.weight") + struct.pack("<IQQIQ", 2, 256, 3, 12, 0)
-        >>> padding = bytes(-len(header) % 32)
-        >>> with tempfile.NamedTemporaryFile(suffix=".gguf", delete=False) as file:
-        ...     _ = file.write(header + padding + bytes(3 * 144))
+        >>> name = b"blk.0.ffn_up.weight"
+        >>> header = b"GGUF" + struct.pack("<IQQQ", 3, 1, 0, len(name)) + name
+        >>> header += struct.pack("<IQQIQ", 2, 256, 3, 12, 0)  # 256 x 3, Q4_K, offset 0
+        >>> with tempfile.NamedTemporaryFile(delete=False) as file:
+        ...     _ = file.write(header + bytes(-len(header) % 32 + 3 * 144))
         >>> read_gguf(file.name)
         {'blk.0.ffn_up.weight': Tensor(type='Q4_K', shape=(256, 3))}
         >>> import os; os.remove(file.name)
-
     """
-    with opened(path) as (file, size):
-        header = _Header(file, size)
+    with open(path, "rb", opener=_without_waiting) as file:
+        found = os.fstat(file.fileno())
+        if not stat.S_ISREG(found.st_mode):
+            msg = "the path does not lead to a regular file"
+            raise InvalidFileError(msg)
+        header = _Header(file, found.st_size)
         _check_start(header)
         tensor_count = header.number(8)
         entry_count = header.number(8)
@@ -95,15 +79,19 @@ def read_gguf(path: str | os.PathLike[str]) -> dict[str, Tensor]:
         alignment = _read_metadata(header, entry_count)
         _refuse_more_than_fits(tensor_count, _SMALLEST_TENSOR, ("tensor", "tensors"), header)
         tensors = _read_tensors(header, tensor_count)
-        _check_layout(tensors, _padded(file.tell(), alignment), alignment, size)
+        _check_layout(tensors, _padded(file.tell(), alignment), alignment, found.st_size)
         return {name: tensor for name, tensor, _ in tensors}
+
+
+def _without_waiting(path: str, flags: int) -> int:
+    """Open a file without waiting for a writer, should it be a named pipe."""
+    return os.open(path, flags | _WITHOUT_WAITING)
 
 
 class _Header:
     """The header of an open GGUF file, read in order, never past the end of the file."""
 
     def __init__(self, file: BinaryIO, size: int) -> None:
-        # The file was just opened, so all of it is left to read.
         self._file = file
         self.left = size
 
@@ -134,24 +122,19 @@ class _Header:
         return int.from_bytes(self.take(size), "little")
 
     def text(self, longest: int, what: str) -> bytes:
-        """Read a key or a tensor's name: bytes with no zero byte, at most `longest` of them.
-
-        The length is checked before the text is read, so a damaged length cannot fill
-        the memory.
-        """
+        """Read a key or a name: at most `longest` bytes, none of them zero."""
         length = self.number(8)
         if length > longest:
             msg = f"the header has {what} of {amount(length, 'byte')}, more than {longest}"
             raise InvalidFileError(msg)
         raw = self.take(length)
-        # llama.cpp ends keys and names with a zero, so one inside would cut them short.
         if b"\0" in raw:
             msg = f"the header has {what} with a zero byte in it"
             raise InvalidFileError(msg)
         return raw
 
     def name(self, longest: int, what: str) -> str:
-        """Read a tensor's name, which must also be UTF-8, as it is given back as a str."""
+        """Read a tensor's name, which must be UTF-8 to be given back as a str."""
         try:
             return self.text(longest, what).decode()
         except UnicodeDecodeError:
@@ -179,10 +162,7 @@ def _check_start(header: _Header) -> None:
 def _refuse_more_than_fits(
     count: int, smallest: int, what: tuple[str, str], header: _Header
 ) -> None:
-    """Refuse a count of entries that the rest of the file is too short to hold.
-
-    Checking it first stops a damaged count from running a loop billions of times.
-    """
+    """Refuse a count the rest of the file cannot hold, before a loop runs that many times."""
     if count * smallest > header.left:
         msg = f"the header claims {amount(count, *what)}, more than the file can hold"
         raise InvalidFileError(msg)
@@ -193,7 +173,6 @@ def _read_metadata(header: _Header, count: int) -> int:
     alignment = _DEFAULT_ALIGNMENT
     keys: set[bytes] = set()
     for _ in range(count):
-        # Keys are compared as the bytes they are, as llama.cpp compares them.
         key = header.text(_LONGEST_KEY, "a key")
         if not key:
             msg = "the header has an empty metadata key"
@@ -231,14 +210,7 @@ def _alignment(header: _Header, kind: int) -> int:
 
 
 def _skip_value(header: _Header, key: str, kind: int) -> None:
-    """Pass over one metadata value, checking only its form; `key` is shown for messages.
-
-    An array holds numbers or texts, never arrays: GGUF's description allows arrays of
-    arrays, but llama.cpp refuses them. Texts are passed over without being decoded. A
-    value that runs past the end of the file is refused where its bytes are counted, as
-    every part of the header is; the number of texts in an array is checked before, so
-    that a damaged number cannot run a long loop.
-    """
+    """Pass over one metadata value, checking its form; `key` is as shown in messages."""
     count = 1
     if kind == _ARRAY:
         kind = header.number(4)
@@ -273,7 +245,7 @@ def _skip_value(header: _Header, key: str, kind: int) -> None:
 
 
 def _read_tensors(header: _Header, count: int) -> list[tuple[str, Tensor, int]]:
-    """Read every tensor's name, type, shape and offset, in the order the header gives them."""
+    """Read each tensor's name, Tensor and offset, in header order."""
     tensors: list[tuple[str, Tensor, int]] = []
     names: set[str] = set()
     for _ in range(count):
@@ -301,8 +273,7 @@ def _described(name: str, shape: tuple[int, ...], kind: int) -> Tensor:
     if any(length > _LARGEST for length in shape):
         msg = f"tensor {shown(name)} has a dimension of 2**63 or more"
         raise InvalidFileError(msg)
-    # llama.cpp multiplies the first length by every later one above 1, so a zero after
-    # the first does not hide an overflow.
+    # As in llama.cpp, a zero after the first length does not hide an overflow.
     if shape and shape[0] * math.prod(max(length, 1) for length in shape[1:]) > _LARGEST:
         msg = f"tensor {shown(name)} has a shape whose weights pass 2**63 - 1"
         raise InvalidFileError(msg)
@@ -319,7 +290,7 @@ def _described(name: str, shape: tuple[int, ...], kind: int) -> Tensor:
         )
         raise InvalidFileError(msg)
     known = TYPES[kind]
-    # A tensor of no dimensions has rows of 1 weight, as llama.cpp gives it lengths of 1.
+    # Lengths not written are 1.
     row = shape[0] if shape else 1
     if row % known.block:
         msg = (
@@ -338,12 +309,7 @@ def _padded(place: int, alignment: int) -> int:
 def _check_layout(
     tensors: list[tuple[str, Tensor, int]], start: int, alignment: int, size: int
 ) -> None:
-    """Check that each tensor lies where llama.cpp expects it, inside the file.
-
-    The data starts at `start`, the end of the header padded to the alignment. The first
-    tensor lies at the start of the data and each next one right after the one before it,
-    padded to the alignment. Bytes after the last tensor are not checked.
-    """
+    """Check that the tensors follow one another from `start`, padded, inside the file."""
     if tensors and start > size:
         msg = "the file ended before its data began"
         raise InvalidFileError(msg)
