@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import nanse
 from nanse import Architecture, Tensor, predict_legacy
 from nanse._cli import _bits_per_weight, main
 
@@ -330,7 +331,7 @@ def test_the_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stop:
         main(["--version"])
     assert stop.value.code == 0
-    assert capsys.readouterr().out == "nanse 0.1.0.dev0\n"
+    assert capsys.readouterr().out == f"nanse {nanse.__version__}\n"
 
 
 def test_python_m_nanse_runs_the_command(
