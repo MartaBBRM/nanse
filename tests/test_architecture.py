@@ -257,7 +257,6 @@ def test_a_config_without_a_list_of_classes(architectures: object, written: str)
     )
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: blames llama.cpp")
 @pytest.mark.parametrize(
     ("architectures", "written"),
     [

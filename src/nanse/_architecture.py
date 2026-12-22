@@ -40,7 +40,9 @@ _MORE_IN_A_LAYER = {
         ("post_ffw_norm.weight", ("embedding",)),
     ),
 }
-# The class llama.cpp's converter is chosen by, from the first of the config's architectures.
+# The only class Nanse reads for each model type, as the first of the config's architectures.
+# llama.cpp converts more classes with the same converters, such as LlamaModel, but their
+# tensors are not checked, so Nanse refuses them rather than guess.
 _CLASSES = {
     "gemma2": "Gemma2ForCausalLM",
     "llama": "LlamaForCausalLM",
@@ -122,7 +124,7 @@ class Architecture:
             TypeError: The config is not a mapping.
             InvalidModelError: The config lacks a size, gives one that is not a positive
                 whole number, is of a model type Nanse does not know, or names a class
-                other than the one llama.cpp converts for its model type.
+                other than the one Nanse reads for its model type.
         """
         if not isinstance(config, Mapping):
             msg = f"the config must be a mapping, such as a dict, not {type_name(config)}"
@@ -204,7 +206,7 @@ def _size(config: Mapping[str, object], key: str, default: int | None = None) ->
 
 
 def _check_class(config: Mapping[str, object], model_type: str) -> None:
-    """Refuse a config whose class is not the one llama.cpp converts for its model type."""
+    """Refuse a config whose class is not the one Nanse reads for its model type."""
     classes = config.get("architectures")
     if not isinstance(classes, list) or not classes:
         msg = f"the config gives architectures as {written(classes)}, not a list of class names"
@@ -213,7 +215,7 @@ def _check_class(config: Mapping[str, object], model_type: str) -> None:
     if expected is not None and classes[0] != expected:
         msg = (
             f"the config's class {written(classes[0])} is not {expected},"
-            f" which llama.cpp converts for model type {shown(model_type)}"
+            f" the only class Nanse reads for model type {shown(model_type)}"
         )
         raise InvalidModelError(msg)
 
