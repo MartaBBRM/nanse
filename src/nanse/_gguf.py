@@ -45,12 +45,13 @@ _WITHOUT_WAITING = getattr(os, "O_NONBLOCK", 0)
 def read_gguf(path: str | os.PathLike[str]) -> dict[str, Tensor]:
     """Read the type and shape of every tensor in a GGUF file, in header order.
 
-    Only the header is read. The file is checked as llama.cpp checks it on load, except
-    that keys may have at most 65,535 bytes and tensor names must be UTF-8.
+    Only the header is read. Its form and the layout of the data are checked as llama.cpp
+    checks them on load, except that keys may have at most 65,535 bytes and tensor names
+    must be UTF-8; what the metadata and the weights say is not checked.
 
     Raises:
-        InvalidFileError: The file is damaged, is not a regular file, or is one llama.cpp
-            would not load.
+        InvalidFileError: The file is damaged, is not a regular file, changed while it
+            was read, or has a header or layout llama.cpp would not load.
         OSError: The path cannot be opened.
 
     Example:

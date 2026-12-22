@@ -18,11 +18,12 @@ class Tensor:
     """A tensor's type, such as "Q4_K", and shape, row length first, as in GGUF.
 
     Lengths may be any whole numbers, NumPy's included, and are kept as ints. Trailing
-    lengths of 1 are dropped, as ggml_n_dims drops them, so (4096, 3, 1, 1) == (4096, 3).
+    lengths of 1 are dropped, as ggml_n_dims drops them, so (4096, 3, 1, 1) == (4096, 3),
+    and () becomes (1,).
 
     Raises:
         TypeError: The type is not a str, the shape not a tuple, or a length not a whole
-            number.
+            number; a bool is not one.
         InvalidTensorError: The type is unknown to llama.cpp, the shape has more than 4
             lengths or a negative one, or a row is not whole blocks of the type.
 

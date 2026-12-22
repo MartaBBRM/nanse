@@ -8,8 +8,9 @@ Predict the size and the tensor types of a llama.cpp GGUF file from a model's
 ## Read a GGUF file
 
 `read_gguf` reads the type and shape of every tensor from the header of a GGUF file,
-without reading the weights, and checks the file as llama.cpp does when it loads it
-(the two ways in which it is stricter are in its docstring):
+without reading the weights. It checks the header and the layout of the data as llama.cpp
+does when it loads the file, with two small differences named in its docstring; what the
+metadata and the weights say is not checked:
 
 ```python
 from nanse import read_gguf
