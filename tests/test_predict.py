@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ _DATA = Path(__file__).parent / "data"
 # published on Hugging Face (see test_architecture.py).
 _MODELS = sorted((_DATA / "models").glob("*.json"))
 # Files quantized for these tests with llama.cpp at 71cc0a444, the commit Nanse follows,
-# from GGUF files of the models in F16: the type of every tensor.
+# from GGUF files of the models in F16: the type and shape of every tensor.
 _MADE_HERE = sorted((_DATA / "made_here").glob("*.json"))
 # Published files made after llama.cpp began to pick the layers that get more bits by
 # their number (ab3d71f97, 2024-11-01). The other files are older: the same number of
@@ -54,12 +55,15 @@ def _architecture(**changes: Any) -> Architecture:
 @pytest.mark.parametrize("path", _MADE_HERE, ids=[path.stem for path in _MADE_HERE])
 def test_every_tensor_of_a_file_made_by_the_same_llama_cpp(path: Path) -> None:
     made = json.loads(path.read_text())
-    model = _model(made["model"])
+    # A source file can differ from what the config gives; the data says how, and why.
+    model = replace(
+        Architecture.from_config(_model(made["model"])["config"]), **made.get("changes", {})
+    )
     expected = {
-        name: Tensor(made["types"][name], tuple(shape)) for name, shape in model["shapes"].items()
+        name: Tensor(tensor["type"], tuple(tensor["shape"]))
+        for name, tensor in made["tensors"].items()
     }
-    assert made["types"].keys() == expected.keys()
-    assert predict(Architecture.from_config(model["config"]), made["quantization"]) == expected
+    assert predict(model, made["quantization"]) == expected
 
 
 @pytest.mark.parametrize("label", _LABELS)
