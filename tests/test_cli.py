@@ -168,6 +168,51 @@ class TestErrors:
         argv = ["predict", str(config), "Q4_K_M", *(["--legacy"] if index else [])]
         assert _run(capsys, *argv) == (1, "", f"nanse: {broken} is not a JSON object\n")
 
+    @pytest.mark.xfail(strict=True, raises=(RecursionError, ValueError), reason="red")
+    @pytest.mark.parametrize(
+        "content",
+        [b"[" * 100_000 + b"]" * 100_000, b'{"vocab_size": ' + b"9" * 5000 + b"}"],
+        ids=["nested too deep", "a number of 5000 digits"],
+    )
+    def test_json_python_cannot_read(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], content: bytes
+    ) -> None:
+        config = tmp_path / "config.json"
+        config.write_bytes(content)
+        assert _run(capsys, "predict", str(config), "Q4_K_M") == (
+            1,
+            "",
+            f"nanse: {config} is not a JSON object\n",
+        )
+
+    @pytest.mark.xfail(strict=True, raises=TypeError, reason="red: traceback")
+    @pytest.mark.parametrize(
+        ("weight_map", "message"),
+        [
+            (["a"], "the weight map must be a mapping, such as a dict, not list"),
+            (
+                {"model.layers.0.mlp.down_proj.weight": 1},
+                "the weight map must map tensor names to file names, both str, not int 1",
+            ),
+        ],
+        ids=["a list", "a file that is an int"],
+    )
+    def test_an_index_whose_weight_map_is_not_one(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        weight_map: object,
+        message: str,
+    ) -> None:
+        config = _model_folder(tmp_path, "SmolLM2-135M-Instruct", index=False)
+        index = config.with_name("model.safetensors.index.json")
+        index.write_text(json.dumps({"weight_map": weight_map}))
+        assert _run(capsys, "predict", str(config), "Q4_K_M", "--legacy") == (
+            1,
+            "",
+            f"nanse: {index}: {message}\n",
+        )
+
     def test_an_index_without_a_weight_map(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
