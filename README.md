@@ -78,6 +78,26 @@ it needs the `weight_map` of the model's `model.safetensors.index.json`, if it h
 
 The size is the same either way; only which layers get more bits changes.
 
+## On the command line
+
+The `nanse` command shows where the bytes of a file go, by tensor type, for a file or a
+prediction:
+
+```sh
+$ nanse predict Qwen3-0.6B/config.json Q4_K_M
+type   tensors      weights        bytes
+Q4_K       168  381,681,664  214,695,936
+Q6_K        29  214,302,720  175,795,200
+F32        113       65,536      262,144
+total      310  596,049,920  390,753,280
+5.245 bits per weight
+```
+
+`nanse read model.gguf` does the same for a file, from its header. `--legacy` predicts as
+llama.cpp before b3999, with the model's `model.safetensors.index.json` if it is next to
+`config.json`, and `--json` writes every tensor as JSON, for other programs. Errors go to
+standard error, with exit status 1, or 2 for wrong arguments.
+
 ## Read a GGUF file
 
 `read_gguf` reads the type and shape of every tensor from the header of a GGUF file,

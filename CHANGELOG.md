@@ -21,6 +21,9 @@ Notable changes to Nanse. The format follows
   in `Q4_K_M` or `Q5_K_M`, and so the size of the file. `predict_legacy` predicts files
   made by llama.cpp before b3999, which gave more bits to layers in the order of the
   converted file.
+- The `nanse` command, also `python -m nanse`: `nanse read` and `nanse predict` show a
+  file's tensors by type, with their weights, bytes and bits per weight, or every tensor
+  with `--json`.
 - `NanseError`, the base of `InvalidTensorError`, `InvalidModelError`,
   `UnsupportedQuantizationError` and `InvalidFileError`, which are also `ValueError`.
   Values of the wrong type raise `TypeError`.
