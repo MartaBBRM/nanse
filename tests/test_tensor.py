@@ -6,8 +6,6 @@ from hypothesis import strategies as st
 
 from nanse import InvalidTensorError, Tensor
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
-
 # A block of each type: its weights and its bytes, as llama.cpp at 71cc0a444 gives them
 # (ggml_blck_size and ggml_type_size, printed by a program built against it).
 _LLAMA_CPP_BLOCKS = {

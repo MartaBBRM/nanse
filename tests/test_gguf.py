@@ -15,8 +15,6 @@ from hypothesis import strategies as st
 from nanse import InvalidFileError, Tensor, read_gguf
 from nanse._gguf import _check_start, _Header
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
-
 _POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX pipes")
 
 # Tensor types by their numbers in ggml, with a block's weights and bytes.
@@ -179,8 +177,6 @@ _TENSOR_TYPES = st.sampled_from(
 )
 
 
-# Red twice over: an empty file and a file of tensors fail in different places.
-@pytest.mark.xfail(strict=True, raises=(NotImplementedError, ExceptionGroup), reason="red")
 @given(
     described=st.lists(
         st.tuples(_TENSOR_TYPES, st.integers(0, 3), st.lists(st.integers(0, 3), max_size=3)),

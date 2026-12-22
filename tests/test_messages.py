@@ -2,8 +2,6 @@ import pytest
 
 from nanse._messages import amount, number, shown, type_name
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
-
 
 @pytest.mark.parametrize(
     ("value", "written"),
