@@ -168,7 +168,6 @@ class TestErrors:
         argv = ["predict", str(config), "Q4_K_M", *(["--legacy"] if index else [])]
         assert _run(capsys, *argv) == (1, "", f"nanse: {broken} is not a JSON object\n")
 
-    @pytest.mark.xfail(strict=True, raises=(RecursionError, ValueError), reason="red")
     @pytest.mark.parametrize(
         "content",
         [b"[" * 100_000 + b"]" * 100_000, b'{"vocab_size": ' + b"9" * 5000 + b"}"],
@@ -185,7 +184,6 @@ class TestErrors:
             f"nanse: {config} is not a JSON object\n",
         )
 
-    @pytest.mark.xfail(strict=True, raises=TypeError, reason="red: traceback")
     @pytest.mark.parametrize(
         ("weight_map", "message"),
         [

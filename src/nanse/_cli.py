@@ -82,14 +82,21 @@ def _predict(arguments: argparse.Namespace) -> dict[str, Tensor]:
     if weight_map is None:
         msg = f"{index} has no weight_map"
         raise InvalidModelError(msg)
-    return predict_legacy(model, arguments.quantization, weight_map)  # type: ignore[arg-type]
+    try:
+        return predict_legacy(model, arguments.quantization, weight_map)  # type: ignore[arg-type]
+    except TypeError as error:
+        # The model and the label are right by now, so only the weight map can be wrong.
+        msg = f"{index}: {error}"
+        raise InvalidModelError(msg) from error
 
 
 def _load(path: Path) -> dict[str, object]:
     """Read a JSON object from a file, or refuse the file as not one."""
     try:
         loaded = json.loads(path.read_bytes())
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+    # ValueError covers text that is not UTF-8 or not JSON, and numbers of more digits than
+    # Python converts; RecursionError, JSON nested deeper than Python goes.
+    except (ValueError, RecursionError) as error:
         raise _not_an_object(path) from error
     if not isinstance(loaded, dict):
         raise _not_an_object(path)
