@@ -554,6 +554,20 @@ class TestFiles:
         _change_while_read(path, monkeypatch, lambda: change(path))
         assert _refused_as_is(path) == "the file changed while it was read"
 
+    @pytest.mark.xfail(strict=True, raises=InvalidFileError, reason="red: finally")
+    def test_an_interrupt_is_not_taken_for_a_change(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = _write(tmp_path / "model.gguf", _gguf([_tensor("a", [1], _F32, 0)], bytes(4)))
+
+        def interrupted() -> None:
+            path.chmod(0o600)
+            raise KeyboardInterrupt
+
+        _change_while_read(path, monkeypatch, interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            read_gguf(path)
+
     def test_a_change_is_blamed_before_an_error_found_in_what_was_read(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
