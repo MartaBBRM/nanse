@@ -2,7 +2,7 @@
  "llama_cpp": "71cc0a444e7dd81c600c660a3a863158bc7e2ddf",
  "model": "Llama-3.2-1B-Instruct",
  "quantization": "Q5_K_M",
- "source": "Llama-3.2-1B-Instruct-f16.gguf",
+ "source": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-f16.gguf",
  "tensors": {
   "blk.0.attn_k.weight": {"shape": [2048, 512], "type": "Q5_K"},
   "blk.0.attn_norm.weight": {"shape": [2048], "type": "F32"},

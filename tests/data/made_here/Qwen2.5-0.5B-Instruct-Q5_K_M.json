@@ -5,7 +5,7 @@
  "llama_cpp": "71cc0a444e7dd81c600c660a3a863158bc7e2ddf",
  "model": "Qwen2.5-0.5B-Instruct",
  "quantization": "Q5_K_M",
- "source": "Qwen2.5-0.5B-Instruct-f16.gguf",
+ "source": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-fp16.gguf",
  "tensors": {
   "blk.0.attn_k.bias": {"shape": [128], "type": "F32"},
   "blk.0.attn_k.weight": {"shape": [896, 128], "type": "Q5_1"},
