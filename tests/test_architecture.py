@@ -25,7 +25,7 @@ _SMOLLM2 = {
 }
 
 
-# The class llama.cpp's converter is chosen by, for each model type.
+# The only class Nanse reads for each model type.
 _CLASSES = {
     "gemma2": "Gemma2ForCausalLM",
     "llama": "LlamaForCausalLM",
@@ -257,6 +257,7 @@ def test_a_config_without_a_list_of_classes(architectures: object, written: str)
     )
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: blames llama.cpp")
 @pytest.mark.parametrize(
     ("architectures", "written"),
     [
@@ -265,14 +266,14 @@ def test_a_config_without_a_list_of_classes(architectures: object, written: str)
         ([7], "7"),
     ],
 )
-def test_a_class_llama_cpp_does_not_convert_as_the_model_type_says(
+def test_a_class_nanse_does_not_read_for_the_model_type(
     architectures: object, written: str
 ) -> None:
     with pytest.raises(InvalidModelError) as error:
         Architecture.from_config(_config(architectures=architectures))
     assert str(error.value) == (
         f"the config's class {written} is not LlamaForCausalLM,"
-        " which llama.cpp converts for model type 'llama'"
+        " the only class Nanse reads for model type 'llama'"
     )
 
 
