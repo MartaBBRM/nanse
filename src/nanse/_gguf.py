@@ -7,7 +7,7 @@ import os
 import stat
 from typing import BinaryIO
 
-from nanse._errors import InvalidFileError
+from nanse._errors import InvalidFileError, NanseError
 from nanse._ggml import LLAMA_CPP, REMOVED, TYPES
 from nanse._messages import amount, number, shown
 from nanse._tensor import MOST_DIMENSIONS, Tensor
@@ -73,11 +73,12 @@ def read_gguf(path: str | os.PathLike[str]) -> dict[str, Tensor]:
         # A header holds the tokenizer, megabytes read piece by piece; a file rewritten
         # meanwhile could give a header of two versions that passes every check.
         try:
-            return _read(file, found.st_size)
-        finally:
-            if _version(os.fstat(file.fileno())) != _version(found):
-                msg = "the file changed while it was read"
-                raise InvalidFileError(msg)
+            tensors = _read(file, found.st_size)
+        except NanseError:
+            _refuse_if_changed(file, found)
+            raise
+        _refuse_if_changed(file, found)
+        return tensors
 
 
 def _read(file: BinaryIO, size: int) -> dict[str, Tensor]:
@@ -94,6 +95,13 @@ def _read(file: BinaryIO, size: int) -> dict[str, Tensor]:
     tensors = _read_tensors(header, tensor_count)
     _check_layout(tensors, _padded(file.tell(), alignment), alignment, size)
     return {name: tensor for name, tensor, _ in tensors}
+
+
+def _refuse_if_changed(file: BinaryIO, opened: os.stat_result) -> None:
+    """Refuse a file that is no longer the version that was opened."""
+    if _version(os.fstat(file.fileno())) != _version(opened):
+        msg = "the file changed while it was read"
+        raise InvalidFileError(msg)
 
 
 def _version(found: os.stat_result) -> tuple[int, int, int]:

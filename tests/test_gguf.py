@@ -554,7 +554,6 @@ class TestFiles:
         _change_while_read(path, monkeypatch, lambda: change(path))
         assert _refused_as_is(path) == "the file changed while it was read"
 
-    @pytest.mark.xfail(strict=True, raises=InvalidFileError, reason="red: finally")
     def test_an_interrupt_is_not_taken_for_a_change(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
