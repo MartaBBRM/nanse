@@ -8,8 +8,6 @@ from hypothesis import strategies as st
 
 from nanse import Architecture, Tensor, UnsupportedQuantizationError, predict
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
-
 _DATA = Path(__file__).parent / "data"
 # Real models: config.json, and for each label the shape and type of every tensor in a file
 # published on Hugging Face (see test_architecture.py).
