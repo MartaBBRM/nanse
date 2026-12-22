@@ -24,7 +24,9 @@ same gate on pull requests, and the tests on every supported Python.
 
 1. In a pull request: set `__version__` in `src/nanse/__init__.py`, move the
    `Unreleased` entries in `CHANGELOG.md` under the new version and date, and update
-   `version` and `date-released` in `CITATION.cff`.
+   `version` and `date-released` in `CITATION.cff`. At the bottom of `CHANGELOG.md`,
+   point `[Unreleased]` at `compare/vX.Y.Z...HEAD` and add a link for the new version:
+   `releases/tag/vX.Y.Z` for the first, `compare/vPREVIOUS...vX.Y.Z` after that.
 2. After the merge, tag that commit on `main` and push the tag:
    `git tag -a vX.Y.Z -m "nanse X.Y.Z"` and `git push origin vX.Y.Z`.
 3. The Release workflow runs the gate, builds and checks that the tag matches the version.

@@ -27,3 +27,5 @@ Notable changes to Nanse. The format follows
 - `NanseError`, the base of `InvalidTensorError`, `InvalidModelError`,
   `UnsupportedQuantizationError` and `InvalidFileError`, which are also `ValueError`.
   Values of the wrong type raise `TypeError`.
+
+[Unreleased]: https://github.com/MartaBBRM/nanse/commits/main
