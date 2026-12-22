@@ -38,10 +38,13 @@ _CLASSES = {
 def _config(**changes: Any) -> dict[str, Any]:
     """SmolLM2-135M's config, with some keys changed, or removed when given as ....
 
-    A new model type comes with its own class in architectures, unless that is given too.
+    A new model type comes with its own class in architectures, unless that is given too,
+    and qwen3 and gemma2 with the head_dim their configs always give.
     """
     if changes.get("model_type") in _CLASSES and "architectures" not in changes:
         changes["architectures"] = [_CLASSES[changes["model_type"]]]
+    if changes.get("model_type") in {"qwen3", "gemma2"}:
+        changes.setdefault("head_dim", 64)
     config = {**_SMOLLM2, **changes}
     return {key: value for key, value in config.items() if value is not ...}
 
@@ -97,9 +100,9 @@ class TestFromConfig:
 
     def test_one_is_a_size_like_any_other(self) -> None:
         model = Architecture.from_config(
-            _config(num_hidden_layers=1, num_key_value_heads=1, head_dim=1)
+            _config(num_hidden_layers=1, num_key_value_heads=1, head_dim=2)
         )
-        assert (model.layers, model.kv_heads, model.head) == (1, 1, 1)
+        assert (model.layers, model.kv_heads, model.head) == (1, 1, 2)
 
     def test_a_head_length_given_is_kept(self) -> None:
         assert Architecture.from_config(_config(head_dim=128)).head == 128
@@ -276,6 +279,108 @@ def test_a_class_nanse_does_not_read_for_the_model_type(
     )
 
 
+_RED = pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: guessed")
+
+
+class TestWhatNanseDoesNotGuess:
+    @_RED
+    @pytest.mark.parametrize(
+        ("model_type", "key"),
+        [
+            ("llama", "attention_bias"),
+            ("llama", "mlp_bias"),
+            ("mistral", "attention_bias"),
+            ("qwen2", "mlp_bias"),
+            ("qwen3", "attention_bias"),
+            ("gemma2", "attention_bias"),
+        ],
+    )
+    def test_biases_nanse_does_not_predict(self, model_type: str, key: str) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture.from_config(_config(model_type=model_type, **{key: True}))
+        assert str(error.value) == (
+            f"the config asks for biases ({key}), whose tensors Nanse does not predict"
+            f" for model type {model_type!r}"
+        )
+
+    @pytest.mark.parametrize(
+        ("model_type", "changes"),
+        [
+            ("llama", {"attention_bias": False, "mlp_bias": False}),
+            ("qwen2", {"attention_bias": True}),
+            ("qwen2", {"attention_bias": False}),
+        ],
+    )
+    def test_biases_that_change_nothing(self, model_type: str, changes: dict[str, bool]) -> None:
+        # Qwen2 has its biases whatever the config says, and they are predicted.
+        model = Architecture.from_config(_config(model_type=model_type, **changes))
+        assert model == Architecture.from_config(_config(model_type=model_type))
+
+    @_RED
+    def test_a_bias_flag_that_is_not_a_bool(self) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture.from_config(_config(attention_bias="no"))
+        assert str(error.value) == ("the config gives attention_bias as 'no', not true or false")
+
+    @_RED
+    @pytest.mark.parametrize("model_type", ["mistral", "qwen2", "qwen3", "gemma2"])
+    def test_key_value_heads_not_given(self, model_type: str) -> None:
+        # transformers gives each of these types its own default, not the heads.
+        with pytest.raises(InvalidModelError) as error:
+            Architecture.from_config(_config(model_type=model_type, num_key_value_heads=...))
+        assert str(error.value) == (
+            f"the config has no num_key_value_heads, which Nanse does not guess"
+            f" for model type {model_type!r}"
+        )
+
+    @_RED
+    @pytest.mark.parametrize("model_type", ["qwen3", "gemma2"])
+    def test_a_head_length_not_given(self, model_type: str) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture.from_config(_config(model_type=model_type, head_dim=...))
+        assert str(error.value) == (
+            f"the config has no head_dim, which Nanse does not guess for model type {model_type!r}"
+        )
+
+    @pytest.mark.parametrize("model_type", ["llama", "mistral", "qwen2"])
+    def test_a_head_length_split_from_the_embedding(self, model_type: str) -> None:
+        assert Architecture.from_config(_config(model_type=model_type)).head == 64
+
+    @_RED
+    @pytest.mark.parametrize(
+        "name", ["Qwen/Qwen3-Reranker-0.6B", "/models/qwen3-reranker-4b", "Qwen3-VL-Reranker-2B"]
+    )
+    def test_a_qwen3_reranker(self, name: str) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture.from_config(_config(model_type="qwen3", _name_or_path=name))
+        assert str(error.value) == (
+            "the config is of a Qwen3 reranker, which llama.cpp converts with more tensors"
+            " than Nanse predicts"
+        )
+
+    def test_a_qwen3_named_otherwise(self) -> None:
+        config = _config(model_type="qwen3", _name_or_path="Qwen/Qwen3-0.6B")
+        assert Architecture.from_config(config).model_type == "qwen3"
+
+    @_RED
+    @pytest.mark.parametrize(
+        ("changes", "length"),
+        [
+            ({"vocabulary": 1}, "the vocabulary"),
+            ({"feed_forward": 1}, "the feed-forward length"),
+            ({"embedding": 1, "heads": 1, "kv_heads": 1}, "the embedding"),
+            ({"heads": 1, "kv_heads": 1, "head": 1}, "the heads' length"),
+            ({"heads": 2, "kv_heads": 1, "head": 1}, "the key-value heads' length"),
+        ],
+    )
+    def test_a_matrix_of_one_row(self, changes: dict[str, int], length: str) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture(**_sizes(**changes))
+        assert str(error.value) == (
+            f"{length} is 1, which makes a matrix of one row that llama.cpp does not quantize"
+        )
+
+
 class TestLimits:
     def test_512_layers_is_as_many_as_llama_cpp_loads(self) -> None:
         assert Architecture(**_sizes(layers=512)).layers == 512
@@ -315,7 +420,7 @@ class TestLimits:
             ({"embedding": 2**32, "vocabulary": 2**31}, "92233720…54775808 (19 digits)"),
             ({"embedding": 2**40, "feed_forward": 2**40}, "12089258…74706176 (25 digits)"),
             (
-                {"embedding": 2**33, "heads": 2**30, "kv_heads": 1, "head": 1},
+                {"embedding": 2**33, "heads": 2**30, "kv_heads": 2, "head": 1},
                 "92233720…54775808 (19 digits)",
             ),
         ],
