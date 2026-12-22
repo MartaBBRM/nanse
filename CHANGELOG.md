@@ -15,6 +15,8 @@ Notable changes to Nanse. The format follows
 - `Architecture`: the sizes of a model, read from its `config.json` with
   `Architecture.from_config`, and the shape of every tensor llama.cpp writes for it, for
   model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2`.
-- `NanseError`, the base of `InvalidTensorError`, `InvalidModelError` and
-  `InvalidFileError`, which are also `ValueError`. Values of the wrong type raise
-  `TypeError`.
+- `predict`: the type and shape of every tensor llama.cpp's quantizer writes for a model
+  in `Q4_K_M` or `Q5_K_M`, and so the size of the file.
+- `NanseError`, the base of `InvalidTensorError`, `InvalidModelError`,
+  `UnsupportedQuantizationError` and `InvalidFileError`, which are also `ValueError`.
+  Values of the wrong type raise `TypeError`.

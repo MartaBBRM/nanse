@@ -25,11 +25,37 @@ every tensor llama.cpp will write for it, before any file is made:
 ```
 
 Model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2` are read. The shapes are
-those llama.cpp's converter writes at commit `71cc0a444`. For 18 models of these types,
-from SmolLM2-135M to Qwen2.5-32B, they match tensor by tensor a Q4_K_M file made with
+those llama.cpp's converter writes at commit `71cc0a444`. For 20 models of these types,
+from SmolLM2-135M to Qwen2.5-72B, they match tensor by tensor a Q4_K_M file made with
 llama.cpp, named for each model in `tests/data/models`. Files made with other tools can
 differ: the GGUF of Qwen2.5-0.5B-Instruct that Qwen publishes has an `output.weight`,
 though the model ties it to the token embedding.
+
+## Predict a quantized file
+
+`predict` gives the type and shape of every tensor llama.cpp's quantizer writes for a
+model, and so the size of the file, before it is made:
+
+```python
+>>> from nanse import predict
+>>> tensors = predict(Architecture.from_config(config), "Q4_K_M")
+>>> tensors["blk.0.attn_v.weight"], tensors["blk.4.attn_v.weight"].type
+(Tensor(type='Q6_K', shape=(1024, 1024)), 'Q4_K')
+>>> sum(tensor.size for tensor in tensors.values())
+390753280
+
+```
+
+Labels `Q4_K_M` and `Q5_K_M` are predicted, as llama.cpp at commit `71cc0a444` makes
+them from a model in F16 or BF16 with no options. What the predictions are checked
+against, in `tests/data`:
+
+- four files made with that commit (Llama-3.2-1B and SmolLM2-135M, in both labels):
+  every tensor;
+- files published on Hugging Face for 20 models, up to Llama-3.1-70B and Qwen2.5-72B:
+  the size of each, to the byte, in both labels, and every tensor in those made since
+  llama.cpp picks the layers that get more bits by their number (November 2024). In
+  older files, as many layers get more bits, but not always the same ones.
 
 ## Read a GGUF file
 
