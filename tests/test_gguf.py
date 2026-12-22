@@ -3,7 +3,8 @@ import os
 import struct
 import sys
 import tempfile
-from collections.abc import Iterator, Sequence
+import time
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from nanse import InvalidFileError, Tensor, read_gguf
-from nanse._gguf import _Header
+from nanse._gguf import _check_start, _Header
 
 _POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX pipes")
 
@@ -534,3 +535,69 @@ class TestFiles:
         with pytest.raises(InvalidFileError) as error:
             header.take(8)
         assert str(error.value) == "the file ended inside its header"
+
+    @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: no guard")
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda path: path.write_bytes(path.read_bytes()),
+            lambda path: path.chmod(0o600),
+        ],
+        ids=["written again", "permissions changed"],
+    )
+    def test_a_file_changed_while_it_is_read(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        change: Callable[[Path], object],
+    ) -> None:
+        path = _write(tmp_path / "model.gguf", _gguf([_tensor("a", [1], _F32, 0)], bytes(4)))
+        _change_while_read(path, monkeypatch, lambda: change(path))
+        assert _refused_as_is(path) == "the file changed while it was read"
+
+    @pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: no guard")
+    def test_a_change_is_blamed_before_an_error_found_in_what_was_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = _write(tmp_path / "model.gguf", _gguf([_tensor("a", [3], _Q8_0, 0)], bytes(64)))
+        _change_while_read(path, monkeypatch, lambda: path.chmod(0o600))
+        assert _refused_as_is(path) == "the file changed while it was read"
+
+
+def _refused_as_is(path: Path) -> str:
+    """Read a file as it is and give the message it is refused with."""
+    with pytest.raises(InvalidFileError) as error:
+        read_gguf(path)
+    return str(error.value)
+
+
+def _change_while_read(
+    path: Path, monkeypatch: pytest.MonkeyPatch, change: Callable[[], object]
+) -> None:
+    """Make a change to a file right after its start is checked, before the rest is read."""
+    _after_the_next_tick(path)
+
+    def checked_then_changed(header: _Header) -> None:
+        _check_start(header)
+        change()
+
+    monkeypatch.setattr("nanse._gguf._check_start", checked_then_changed)
+
+
+def _after_the_next_tick(path: Path) -> None:
+    """Wait until the clock that stamps files has moved past the last change to `path`.
+
+    A file system stamps times from a clock that can tick every few milliseconds, so a
+    change in the same tick as the one before it leaves the times as they were. Past the
+    tick, any change is sure to move them. The coarsest common clock, FAT's, ticks every
+    two seconds; one that does not get there in three, as after the time was set back,
+    fails the test rather than leaving it to hang.
+    """
+    stamp = path.with_name(path.name + ".tick")
+    changed = path.stat().st_ctime_ns
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        stamp.write_bytes(b"")
+        if stamp.stat().st_mtime_ns > changed:
+            return
+    pytest.fail("the clock that stamps files did not tick past the last change")
