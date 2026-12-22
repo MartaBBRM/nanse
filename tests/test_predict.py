@@ -100,7 +100,6 @@ def test_every_tensor_of_a_published_file_made_since_layers_are_picked_by_number
     assert predict(Architecture.from_config(model["config"]), label) == _published(model, label)
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
 @pytest.mark.parametrize("label", _LABELS)
 @pytest.mark.parametrize("name", _PICKED_IN_FILE_ORDER)
 def test_every_tensor_of_a_published_file_made_before_layers_were_picked_by_number(
@@ -130,7 +129,6 @@ def _weight_map(
     }
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
 class TestLegacy:
     def test_layers_of_one_file_are_met_in_alphabetical_order(self) -> None:
         # Met as 0, 1, 10, 11, ..., 15, 2, ..., 9; use_more_bits picks the counts 0, 1, 4,
