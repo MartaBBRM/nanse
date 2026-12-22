@@ -1,7 +1,7 @@
 # Nanse
 
-Predict the size and the tensor types of a llama.cpp GGUF file from a model's
-`config.json`, before the file exists.
+Predict the type, shape and bytes of every tensor of a llama.cpp GGUF file from a
+model's `config.json`, before the file exists.
 
 **Status:** early work, not released yet.
 
@@ -34,7 +34,7 @@ though the model ties it to the token embedding.
 ## Predict a quantized file
 
 `predict` gives the type and shape of every tensor llama.cpp's quantizer writes for a
-model, and so the size of the file, before it is made:
+model, and so the bytes its tensors take, before the file is made:
 
 ```python
 >>> from nanse import predict, predict_legacy
@@ -53,7 +53,8 @@ against, in `tests/data`:
 - six files made with that commit (Llama-3.2-1B, Qwen2.5-0.5B and SmolLM2-135M, in
   both labels): every tensor;
 - files published on Hugging Face for 20 models, up to Llama-3.1-70B and Qwen2.5-72B:
-  the size of each, to the byte, in both labels, and every tensor in 19 of them, with
+  the bytes of all their tensors, to the byte, in both labels, and every tensor in 19 of
+  them, with
   `predict` or `predict_legacy` (below). The other, gemma-2-2b-it, was converted from a
   copy of the model kept in two safetensors files, whose order the tests do not have.
 
@@ -80,8 +81,8 @@ The size is the same either way; only which layers get more bits changes.
 
 ## On the command line
 
-The `nanse` command shows where the bytes of a file go, by tensor type, for a file or a
-prediction:
+The `nanse` command shows where the bytes of a file's tensors go, by tensor type, for a
+file or a prediction:
 
 ```sh
 $ nanse predict Qwen3-0.6B/config.json Q4_K_M
@@ -132,6 +133,9 @@ Tensor types and their sizes are those of llama.cpp at commit `71cc0a444`.
 
 - Sizes are whole numbers of bytes, from the shape of each tensor and the block size of
   its type; bits per weight are worked out from them only to be shown.
+- A size is the bytes of the tensors, not of the whole file. The file also holds its
+  header, above all the tokenizer, which Nanse does not predict: 1,790,528 bytes more
+  for SmolLM2-135M in Q4_K_M (1.7%), 7,833,888 for Llama-3.2-1B (1.0%).
 - A prediction follows llama.cpp at commit `71cc0a444`, quantizing a GGUF file in F16 or
   BF16 made by its own converter, with no options; an importance matrix does not change
   the types of these labels. Options that choose types, such as `--tensor-type`,
@@ -139,11 +143,18 @@ Tensor types and their sizes are those of llama.cpp at commit `71cc0a444`.
   differently.
 - Five model types are read, each from one class: `LlamaForCausalLM`,
   `MistralForCausalLM`, `Qwen2ForCausalLM`, `Qwen3ForCausalLM` and `Gemma2ForCausalLM`.
-  Any other config is refused with `InvalidModelError`, never guessed at, and so is a
-  model llama.cpp cannot load: more than 512 layers, heads that do not split evenly over
-  the key-value heads, or a tensor of more than 2**63 - 1 weights.
-- It predicts the file, not the memory a model takes when it runs: the KV cache and the
-  buffers for computing grow with the context and are not counted.
+  Any other config is refused with `InvalidModelError`, never guessed at, and so is one
+  whose tensors Nanse could only guess: biases asked for with `attention_bias` or
+  `mlp_bias` (qwen2's own attention biases are predicted), `num_key_value_heads` or
+  `head_dim` left out where transformers would fill in a default of its own, or a Qwen3
+  reranker named as one in `_name_or_path`. The converter also knows a reranker by its
+  README or the name of its folder, which a config does not show; such a model gets a
+  `cls.output.weight` that Nanse does not predict.
+- A model llama.cpp cannot load or run is refused too: more than 512 layers, heads that
+  do not split evenly over the key-value heads, a tensor of more than 2**63 - 1 weights,
+  or a length of 1 that makes a matrix of one row, which llama.cpp does not quantize.
+- It predicts the tensors of a file, not the memory a model takes when it runs: the KV
+  cache and the buffers for computing grow with the context and are not counted.
 - `read_gguf` reads only the header. It checks the header and the layout of the data as
   llama.cpp does, not what the metadata or the weights say. A file that changes while
   its header is read is refused with `InvalidFileError`, as far as its size and the times

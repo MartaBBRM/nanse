@@ -14,11 +14,10 @@ Notable changes to Nanse. The format follows
   tensor type of llama.cpp at commit `71cc0a444`.
 - `Architecture`: the sizes of a model, read from its `config.json` with
   `Architecture.from_config`, and the shape of every tensor llama.cpp writes for it, for
-  model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2`. Models llama.cpp cannot
-  load or run are refused: more than 512 layers, heads that do not split evenly over the
-  key-value heads, or a tensor of more than 2**63 - 1 weights.
+  model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2`. Configs whose tensors
+  Nanse could only guess are refused, and so are models llama.cpp cannot load or run.
 - `predict`: the type and shape of every tensor llama.cpp's quantizer writes for a model
-  in `Q4_K_M` or `Q5_K_M`, and so the size of the file. `predict_legacy` predicts files
+  in `Q4_K_M` or `Q5_K_M`, and so the bytes its tensors take. `predict_legacy` predicts files
   made by llama.cpp before b3999, which gave more bits to layers in the order of the
   converted file.
 - The `nanse` command, also `python -m nanse`: `nanse read` and `nanse predict` show a

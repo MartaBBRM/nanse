@@ -1,7 +1,7 @@
 [project]
 name = "nanse"
 dynamic = ["version"]
-description = "Predict the size and tensor types of a llama.cpp GGUF file from a model's config.json, before the file exists."
+description = "Predict the type, shape and bytes of every tensor of a llama.cpp GGUF file from a model's config.json, before the file exists."
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Marta Błahuta" }]
