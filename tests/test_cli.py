@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import struct
 import sys
@@ -300,6 +301,19 @@ def test_the_help(
     lines = [line.strip() for line in capsys.readouterr().out.splitlines()]
     for part in parts:
         assert part in lines
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pipe")
+@pytest.mark.xfail(strict=True, raises=BrokenPipeError, reason="red: traceback")
+def test_output_to_a_reader_that_has_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # As in `nanse read model.gguf | head -1`, once head has read its line and gone.
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    with open(write_end, "w") as stdout:  # noqa: PTH123
+        monkeypatch.setattr(sys, "stdout", stdout)
+        status = main(["read", str(_gguf(tmp_path))])
+        monkeypatch.undo()
+    assert status == 1
 
 
 def test_the_version(capsys: pytest.CaptureFixture[str]) -> None:
