@@ -218,9 +218,6 @@ class TestLegacy:
             predict_legacy(model, "Q4_K_M", weight_map)
         assert str(error.value) == message
 
-    @pytest.mark.xfail(
-        strict=True, raises=(pytest.fail.Exception, AssertionError), reason="red: not checked"
-    )
     @pytest.mark.parametrize(
         ("extra", "written"),
         [

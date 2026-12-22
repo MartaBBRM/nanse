@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from nanse._architecture import Architecture
 from nanse._errors import InvalidModelError, UnsupportedQuantizationError
 from nanse._ggml import BY_NAME
-from nanse._messages import shown, type_name
+from nanse._messages import shown, type_name, written
 from nanse._tensor import Tensor
 
 # The rules below are llama.cpp's src/llama-quant.cpp at _ggml.LLAMA_CPP: the base type of
@@ -75,7 +75,7 @@ def predict_legacy(
     a model in one file has none. Everything else is as in predict.
 
     Raises:
-        TypeError: As in predict, or the weight map is not a mapping.
+        TypeError: As in predict, or the weight map is not a mapping of str to str.
         UnsupportedQuantizationError: As in predict.
         InvalidModelError: The weight map lacks the v_proj or down_proj of a layer, or
             names a layer the model does not have.
@@ -97,10 +97,22 @@ def predict_legacy(
         [0, 1, 4, 7, 8, 9, 12, 15]
     """
     base = _base(model, quantization)
-    if weight_map is not None and not isinstance(weight_map, Mapping):
+    if weight_map is not None:
+        _check_names(weight_map)
+    return _predict(model, base, _layers_in_file_order(weight_map, model.layers))
+
+
+def _check_names(weight_map: object) -> None:
+    """Check that a weight map maps tensor names to file names, all of them str."""
+    if not isinstance(weight_map, Mapping):
         msg = f"the weight map must be a mapping, such as a dict, not {type_name(weight_map)}"
         raise TypeError(msg)
-    return _predict(model, base, _layers_in_file_order(weight_map, model.layers))
+    for name, file in weight_map.items():
+        for value in (name, file):
+            if not isinstance(value, str):
+                given = "None" if value is None else f"{type_name(value)} {written(value)}"
+                msg = f"the weight map must map tensor names to file names, both str, not {given}"
+                raise TypeError(msg)
 
 
 def _base(model: Architecture, quantization: str) -> str:
@@ -153,7 +165,7 @@ def _layers_in_file_order(
             f"model.layers.{layer}.{source}.weight" for layer in range(layers) for source in _KIND
         )
     else:
-        names = sorted(weight_map, key=lambda name: (str(weight_map[name]), name))
+        names = sorted(weight_map, key=lambda name: (weight_map[name], name))
     met: dict[str, list[int]] = {kind: [] for kind in _KIND.values()}
     for name in names:
         found = _SOURCE.fullmatch(name)
