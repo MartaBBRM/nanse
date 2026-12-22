@@ -1,0 +1,200 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from nanse import Architecture, Tensor, UnsupportedQuantizationError, predict
+
+pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
+
+_DATA = Path(__file__).parent / "data"
+# Real models: config.json, and for each label the shape and type of every tensor in a file
+# published on Hugging Face (see test_architecture.py).
+_MODELS = sorted((_DATA / "models").glob("*.json"))
+# Files quantized for these tests with llama.cpp at 71cc0a444, the commit Nanse follows,
+# from GGUF files of the models in F16: the type of every tensor.
+_MADE_HERE = sorted((_DATA / "made_here").glob("*.json"))
+# Published files made after llama.cpp began to pick the layers that get more bits by
+# their number (ab3d71f97, 2024-11-01). The other files are older: the same number of
+# attn_v and ffn_down tensors get more bits in them, but not always the same ones.
+_PICKED_BY_NUMBER = {"Qwen3-0.6B", "Qwen3-4B", "Qwen3-8B"}
+_LABELS = ("Q4_K_M", "Q5_K_M")
+
+
+def _model(name: str) -> dict[str, Any]:
+    model: dict[str, Any] = json.loads((_DATA / "models" / f"{name}.json").read_text())
+    return model
+
+
+def _published(model: dict[str, Any], label: str) -> dict[str, Tensor]:
+    return {
+        name: Tensor(model["types"][label][name], tuple(shape))
+        for name, shape in model["shapes"].items()
+    }
+
+
+def _architecture(**changes: Any) -> Architecture:
+    """SmolLM2-135M's architecture, with some sizes changed."""
+    sizes = {
+        "model_type": "llama",
+        "layers": 30,
+        "embedding": 576,
+        "feed_forward": 1536,
+        "heads": 9,
+        "kv_heads": 3,
+        "head": 64,
+        "vocabulary": 49152,
+        "tied": True,
+        "rope_factors": False,
+    }
+    return Architecture(**{**sizes, **changes})
+
+
+@pytest.mark.parametrize("path", _MADE_HERE, ids=[path.stem for path in _MADE_HERE])
+def test_every_tensor_of_a_file_made_by_the_same_llama_cpp(path: Path) -> None:
+    made = json.loads(path.read_text())
+    model = _model(made["model"])
+    expected = {
+        name: Tensor(made["types"][name], tuple(shape)) for name, shape in model["shapes"].items()
+    }
+    assert made["types"].keys() == expected.keys()
+    assert predict(Architecture.from_config(model["config"]), made["quantization"]) == expected
+
+
+@pytest.mark.parametrize("label", _LABELS)
+@pytest.mark.parametrize("path", _MODELS, ids=[path.stem for path in _MODELS])
+def test_the_size_of_a_published_file(path: Path, label: str) -> None:
+    model = json.loads(path.read_text())
+    predicted = predict(Architecture.from_config(model["config"]), label)
+    published = _published(model, label)
+    assert sum(tensor.size for tensor in predicted.values()) == sum(
+        tensor.size for tensor in published.values()
+    )
+
+
+@pytest.mark.parametrize("label", _LABELS)
+@pytest.mark.parametrize("name", sorted(_PICKED_BY_NUMBER))
+def test_every_tensor_of_a_published_file_made_since_layers_are_picked_by_number(
+    name: str, label: str
+) -> None:
+    model = _model(name)
+    assert predict(Architecture.from_config(model["config"]), label) == _published(model, label)
+
+
+@pytest.mark.parametrize("name", ["Meta-Llama-3.1-70B-Instruct", "Qwen2.5-72B-Instruct"])
+def test_a_70b_model_gets_q5_k_for_attn_v_where_q4_k_m_gives_q4_k(name: str) -> None:
+    model = _model(name)
+    predicted = predict(Architecture.from_config(model["config"]), "Q4_K_M")
+    published = _published(model, "Q4_K_M")
+    kinds = [
+        tensor.type
+        for tensor_name, tensor in predicted.items()
+        if tensor_name.endswith("attn_v.weight")
+    ]
+    assert sorted(kinds) == sorted(
+        tensor.type
+        for tensor_name, tensor in published.items()
+        if tensor_name.endswith("attn_v.weight")
+    )
+    assert set(kinds) == {"Q5_K", "Q6_K"}
+
+
+class TestRules:
+    def test_the_layers_that_get_more_bits(self) -> None:
+        tensors = predict(_architecture(layers=16, embedding=512, heads=8, kv_heads=4), "Q4_K_M")
+        more = [
+            layer for layer in range(16) if tensors[f"blk.{layer}.ffn_down.weight"].type == "Q6_K"
+        ]
+        # use_more_bits: the first and last eighth, and every third layer between.
+        assert more == [0, 1, 4, 7, 10, 13, 14, 15]
+        assert [
+            layer for layer in range(16) if tensors[f"blk.{layer}.attn_v.weight"].type == "Q6_K"
+        ] == more
+
+    @pytest.mark.parametrize(
+        ("label", "base", "fallback"), [("Q4_K_M", "Q4_K", "Q5_0"), ("Q5_K_M", "Q5_K", "Q5_1")]
+    )
+    def test_rows_that_are_not_whole_blocks_fall_back(
+        self, label: str, base: str, fallback: str
+    ) -> None:
+        tensors = predict(_architecture(embedding=576, feed_forward=1536), label)
+        # Rows of 576 weights are not whole blocks of 256; rows of 1536 are. Layer 3 of 30
+        # gets no more bits, layer 0 does.
+        assert tensors["blk.3.attn_q.weight"].type == fallback
+        assert tensors["blk.3.ffn_down.weight"].type == base
+        assert tensors["blk.0.attn_v.weight"].type == "Q8_0"
+
+    def test_rows_that_are_not_whole_blocks_of_32_are_kept_in_f16(self) -> None:
+        tensors = predict(_architecture(embedding=200, heads=4, kv_heads=2, head=50), "Q4_K_M")
+        assert tensors["blk.2.attn_q.weight"].type == "F16"
+        assert tensors["blk.0.attn_v.weight"].type == "F16"
+        assert tensors["token_embd.weight"].type == "F16"
+
+    @pytest.mark.parametrize(("embedding", "kind"), [(2048, "Q6_K"), (576, "Q8_0")])
+    @pytest.mark.parametrize("label", _LABELS)
+    def test_the_output_gets_q6_k_or_q8_0_and_the_embedding_follows_when_tied(
+        self, embedding: int, kind: str, label: str
+    ) -> None:
+        tied = predict(_architecture(embedding=embedding, heads=8, kv_heads=4, head=64), label)
+        assert tied["token_embd.weight"].type == kind
+        untied = predict(
+            _architecture(embedding=embedding, heads=8, kv_heads=4, head=64, tied=False), label
+        )
+        assert untied["output.weight"].type == kind
+        assert untied["token_embd.weight"].type != kind
+
+    def test_vectors_and_norms_stay_in_f32(self) -> None:
+        tensors = predict(_architecture(model_type="qwen2", rope_factors=False), "Q4_K_M")
+        kept = {name for name, tensor in tensors.items() if tensor.type == "F32"}
+        assert kept == {name for name in tensors if name.endswith(("_norm.weight", ".bias"))}
+
+    @pytest.mark.parametrize(
+        ("changes", "kind"),
+        [
+            ({"layers": 80, "kv_heads": 3}, "Q5_K"),
+            ({"layers": 80, "kv_heads": 9}, "Q4_K"),
+            ({"layers": 79, "kv_heads": 3}, "Q4_K"),
+            ({"layers": 80, "model_type": "mistral", "kv_heads": 3}, "Q5_K"),
+            ({"layers": 80, "model_type": "qwen2", "kv_heads": 9}, "Q5_K"),
+            ({"layers": 80, "model_type": "qwen3", "kv_heads": 3}, "Q4_K"),
+            ({"layers": 80, "model_type": "gemma2", "kv_heads": 3}, "Q4_K"),
+        ],
+    )
+    def test_attn_v_of_a_model_llama_cpp_takes_for_a_70b(
+        self, changes: dict[str, Any], kind: str
+    ) -> None:
+        model = _architecture(embedding=2048, heads=9, head=256, **changes)
+        # Layer 13 gets no more bits in 80 layers, nor in 79.
+        assert predict(model, "Q4_K_M")["blk.13.attn_v.weight"].type == kind
+        assert predict(model, "Q5_K_M")["blk.13.attn_v.weight"].type == "Q5_K"
+
+
+@given(layers=st.integers(1, 100), label=st.sampled_from(_LABELS))
+def test_more_bits_go_to_the_same_layers_in_attn_v_and_ffn_down(layers: int, label: str) -> None:
+    tensors = predict(_architecture(layers=layers, embedding=512, heads=8, kv_heads=8), label)
+    attn_v = [tensors[f"blk.{layer}.attn_v.weight"].type == "Q6_K" for layer in range(layers)]
+    ffn_down = [tensors[f"blk.{layer}.ffn_down.weight"].type == "Q6_K" for layer in range(layers)]
+    assert attn_v == ffn_down
+    # The last eighth is never empty, so the last layer always gets more bits.
+    assert attn_v[-1]
+
+
+class TestRefused:
+    @pytest.mark.parametrize("label", ["Q4_0", "q4_k_m", "Q4_K_S", ""])
+    def test_a_label_nanse_does_not_predict(self, label: str) -> None:
+        with pytest.raises(UnsupportedQuantizationError) as error:
+            predict(_architecture(), label)
+        assert str(error.value) == f"Nanse predicts Q4_K_M and Q5_K_M, not {label!r}"
+
+    def test_a_label_that_is_not_a_str(self) -> None:
+        with pytest.raises(TypeError) as error:
+            predict(_architecture(), 15)  # type: ignore[arg-type]
+        assert str(error.value) == "the quantization must be a str such as 'Q4_K_M', not int"
+
+    def test_a_model_that_is_not_an_architecture(self) -> None:
+        with pytest.raises(TypeError) as error:
+            predict({"model_type": "llama"}, "Q4_K_M")  # type: ignore[arg-type]
+        assert str(error.value) == "the model must be an Architecture, not dict"

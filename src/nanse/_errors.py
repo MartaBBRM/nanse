@@ -13,5 +13,9 @@ class InvalidModelError(NanseError):
     """A model's config or architecture is not one Nanse can read."""
 
 
+class UnsupportedQuantizationError(NanseError):
+    """A quantization label Nanse does not predict."""
+
+
 class InvalidFileError(NanseError):
     """A GGUF file is damaged, or llama.cpp would not load it."""
