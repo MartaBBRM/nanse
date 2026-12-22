@@ -13,6 +13,7 @@ from nanse import Architecture, InvalidModelError
 _MODELS = sorted((Path(__file__).parent / "data" / "models").glob("*.json"))
 
 _SMOLLM2 = {
+    "architectures": ["LlamaForCausalLM"],
     "model_type": "llama",
     "num_hidden_layers": 30,
     "hidden_size": 576,
@@ -24,8 +25,23 @@ _SMOLLM2 = {
 }
 
 
+# The class llama.cpp's converter is chosen by, for each model type.
+_CLASSES = {
+    "gemma2": "Gemma2ForCausalLM",
+    "llama": "LlamaForCausalLM",
+    "mistral": "MistralForCausalLM",
+    "qwen2": "Qwen2ForCausalLM",
+    "qwen3": "Qwen3ForCausalLM",
+}
+
+
 def _config(**changes: Any) -> dict[str, Any]:
-    """SmolLM2-135M's config, with some keys changed, or removed when given as ...."""
+    """SmolLM2-135M's config, with some keys changed, or removed when given as ....
+
+    A new model type comes with its own class in architectures, unless that is given too.
+    """
+    if changes.get("model_type") in _CLASSES and "architectures" not in changes:
+        changes["architectures"] = [_CLASSES[changes["model_type"]]]
     config = {**_SMOLLM2, **changes}
     return {key: value for key, value in config.items() if value is not ...}
 
@@ -63,6 +79,10 @@ def test_the_real_models_cover_every_model_type() -> None:
         "qwen2",
         "qwen3",
     }
+
+
+# The converter reads "type" for "rope_type" only at the top, with no per-layer-kind keys.
+_RED_TYPE = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: type too deep")
 
 
 class TestFromConfig:
@@ -110,6 +130,7 @@ class TestFromConfig:
             {"rope_scaling": {"rope_type": "LLaMA3"}},
             {"rope_parameters": {"rope_type": "llama3"}, "rope_scaling": None},
             {"rope_parameters": {"full_attention": {"rope_type": "llama3"}}},
+            {"rope_scaling": {"rope_type": "llama3", "sliding_attention": {}}},
             {"model_type": "mistral", "rope_scaling": {"rope_type": "llama3"}},
         ],
     )
@@ -129,6 +150,16 @@ class TestFromConfig:
             {"rope_parameters": {"full_attention": "llama3"}},
             {"rope_parameters": {}, "rope_scaling": {"rope_type": "llama3"}},
             {"model_type": "qwen2", "rope_scaling": {"rope_type": "llama3"}},
+            pytest.param(
+                {"rope_parameters": {"full_attention": {"type": "llama3"}}},
+                marks=_RED_TYPE,
+                id="type under full_attention",
+            ),
+            pytest.param(
+                {"rope_scaling": {"type": "llama3", "sliding_attention": {}}},
+                marks=_RED_TYPE,
+                id="type beside sliding_attention",
+            ),
         ],
     )
     def test_other_rope_writes_no_rope_factors(self, changes: dict[str, Any]) -> None:
@@ -218,6 +249,42 @@ class TestRefusedConfig:
         with pytest.raises(TypeError) as error:
             Architecture.from_config(config)  # type: ignore[arg-type]
         assert str(error.value) == f"the config must be a mapping, such as a dict, not {name}"
+
+
+_RED_CLASSES = pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red")
+
+
+@_RED_CLASSES
+@pytest.mark.parametrize(
+    ("architectures", "written"),
+    [(..., "None"), ([], "[]"), ("LlamaForCausalLM", "'LlamaForCausalLM'")],
+)
+def test_a_config_without_a_list_of_classes(architectures: object, written: str) -> None:
+    with pytest.raises(InvalidModelError) as error:
+        Architecture.from_config(_config(architectures=architectures))
+    assert str(error.value) == (
+        f"the config gives architectures as {written}, not a list of class names"
+    )
+
+
+@_RED_CLASSES
+@pytest.mark.parametrize(
+    ("architectures", "written"),
+    [
+        (["LlamaModel"], "'LlamaModel'"),
+        (["MistralForCausalLM"], "'MistralForCausalLM'"),
+        ([7], "7"),
+    ],
+)
+def test_a_class_llama_cpp_does_not_convert_as_the_model_type_says(
+    architectures: object, written: str
+) -> None:
+    with pytest.raises(InvalidModelError) as error:
+        Architecture.from_config(_config(architectures=architectures))
+    assert str(error.value) == (
+        f"the config's class {written} is not LlamaForCausalLM,"
+        " which llama.cpp converts for model type 'llama'"
+    )
 
 
 class TestRefusedArchitecture:
