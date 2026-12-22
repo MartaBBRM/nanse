@@ -239,6 +239,16 @@ class TestLegacy:
             f"the weight map must map tensor names to file names, both str, not {written}"
         )
 
+    @pytest.mark.xfail(strict=True, raises=ValueError, reason="red: int() of 5000 digits")
+    def test_a_layer_number_of_5000_digits(self) -> None:
+        model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
+        name = "model.layers." + "9" * 5000 + ".mlp.down_proj.weight"
+        with pytest.raises(InvalidModelError) as error:
+            predict_legacy(model, "Q4_K_M", {**_weight_map(16, {}), name: "a.safetensors"})
+        assert str(error.value) == (
+            "the weight map names 'model.l….weight' (5036 characters), but the model has 16 layers"
+        )
+
     def test_a_weight_map_that_is_not_a_mapping(self) -> None:
         with pytest.raises(TypeError) as error:
             predict_legacy(_architecture(), "Q4_K_M", ["model.safetensors"])  # type: ignore[arg-type]

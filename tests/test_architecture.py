@@ -231,6 +231,13 @@ class TestRefusedConfig:
             Architecture.from_config(config)
         assert str(error.value) == message
 
+    def test_a_huge_embedding_that_does_not_split_is_written_short(self) -> None:
+        with pytest.raises(InvalidModelError) as error:
+            Architecture.from_config(_config(hidden_size=10**5000 + 1, num_attention_heads=2))
+        assert str(error.value) == (
+            "hidden_size 10000000…00000001 (5001 digits) does not split evenly over 2 heads"
+        )
+
     def test_a_huge_size_is_written_short(self) -> None:
         with pytest.raises(InvalidModelError) as error:
             Architecture.from_config(_config(vocab_size=-(10**5000)))
