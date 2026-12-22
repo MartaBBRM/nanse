@@ -18,7 +18,9 @@ Notable changes to Nanse. The format follows
   load or run are refused: more than 512 layers, heads that do not split evenly over the
   key-value heads, or a tensor of more than 2**63 - 1 weights.
 - `predict`: the type and shape of every tensor llama.cpp's quantizer writes for a model
-  in `Q4_K_M` or `Q5_K_M`, and so the size of the file.
+  in `Q4_K_M` or `Q5_K_M`, and so the size of the file. `predict_legacy` predicts files
+  made by llama.cpp before b3999, which gave more bits to layers in the order of the
+  converted file.
 - `NanseError`, the base of `InvalidTensorError`, `InvalidModelError`,
   `UnsupportedQuantizationError` and `InvalidFileError`, which are also `ValueError`.
   Values of the wrong type raise `TypeError`.

@@ -37,7 +37,7 @@ though the model ties it to the token embedding.
 model, and so the size of the file, before it is made:
 
 ```python
->>> from nanse import predict
+>>> from nanse import predict, predict_legacy
 >>> tensors = predict(Architecture.from_config(config), "Q4_K_M")
 >>> tensors["blk.0.attn_v.weight"], tensors["blk.4.attn_v.weight"].type
 (Tensor(type='Q6_K', shape=(1024, 1024)), 'Q4_K')
@@ -53,9 +53,30 @@ against, in `tests/data`:
 - six files made with that commit (Llama-3.2-1B, Qwen2.5-0.5B and SmolLM2-135M, in
   both labels): every tensor;
 - files published on Hugging Face for 20 models, up to Llama-3.1-70B and Qwen2.5-72B:
-  the size of each, to the byte, in both labels, and every tensor in those made since
-  llama.cpp picks the layers that get more bits by their number (November 2024). In
-  older files, as many layers get more bits, but not always the same ones.
+  the size of each, to the byte, in both labels, and every tensor in 19 of them, with
+  `predict` or `predict_legacy` (below). The other, gemma-2-2b-it, was converted from a
+  copy of the model kept in two safetensors files, whose order the tests do not have.
+
+### Files made before llama.cpp b3999
+
+Until b3999 (October 2024), llama.cpp gave more bits to the attn_v and ffn_down of the
+layers it met first and last in the converted file, not by their number; many published
+files are that old. `predict_legacy` predicts them. The converter writes the safetensors
+files of a model in the order of their names and the tensors of each alphabetically, so
+it needs the `weight_map` of the model's `model.safetensors.index.json`, if it has one:
+
+```python
+>>> def more_bits(tensors):
+...     return [layer for layer in range(28)
+...             if tensors[f"blk.{layer}.ffn_down.weight"].type == "Q6_K"]
+>>> more_bits(predict(Architecture.from_config(config), "Q4_K_M"))
+[0, 1, 2, 5, 8, 11, 14, 17, 20, 23, 24, 25, 26, 27]
+>>> more_bits(predict_legacy(Architecture.from_config(config), "Q4_K_M"))
+[0, 1, 5, 6, 7, 8, 9, 10, 13, 16, 19, 21, 24, 27]
+
+```
+
+The size is the same either way; only which layers get more bits changes.
 
 ## Read a GGUF file
 
