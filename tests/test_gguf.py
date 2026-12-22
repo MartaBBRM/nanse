@@ -12,7 +12,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from nanse import InvalidFileError, InvalidTensorError, Tensor, read_gguf
+from nanse import InvalidFileError, Tensor, read_gguf
 from nanse._gguf import _check_start, _Header
 
 _POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX pipes")
@@ -291,7 +291,6 @@ class TestRefusedMetadata:
         content = _gguf([], entries=[_entry(key, _UINT8, b"\x00")])
         assert _refused(tmp_path / "model.gguf", content) == message
 
-    @pytest.mark.xfail(strict=True, raises=InvalidFileError, reason="red: keys are decoded")
     def test_a_key_that_is_not_utf_8_is_passed_over_as_llama_cpp_does(self, tmp_path: Path) -> None:
         content = _gguf(
             [_tensor("a", [1], _F32, 0)],
@@ -300,11 +299,10 @@ class TestRefusedMetadata:
         )
         assert read_gguf(_write(tmp_path / "model.gguf", content)) == {"a": Tensor("F32", (1,))}
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: keys are decoded")
     def test_a_key_that_is_not_utf_8_given_twice(self, tmp_path: Path) -> None:
         entry = _entry(b"caf\xe9", _UINT8, b"\x00")
         assert _refused(tmp_path / "model.gguf", _gguf([], entries=[entry, entry])) == (
-            "the header has the metadata key 'caf\\xe9' twice"
+            "the header has the metadata key b'caf\\xe9' twice"
         )
 
     def test_a_key_given_twice(self, tmp_path: Path) -> None:
@@ -437,13 +435,10 @@ class TestRefusedTensors:
                 "tensor 'a' has type 142, which llama.cpp at 71cc0a444 does not know",
             ),
             ([1], 44, "tensor 'a' has type 44, which llama.cpp at 71cc0a444 does not know"),
-            pytest.param(
+            (
                 [],
                 _Q4_K,
                 "tensor 'a' has rows of 1 weight, not whole blocks of 256, as Q4_K keeps them",
-                marks=pytest.mark.xfail(
-                    strict=True, raises=InvalidTensorError, reason="red: no dimensions"
-                ),
             ),
             (
                 [1],

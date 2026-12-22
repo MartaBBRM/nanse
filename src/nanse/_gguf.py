@@ -32,7 +32,7 @@ _LONGEST_TEXT = 1 << 30
 _MOST_IN_ARRAY = 1 << 30
 # A dimension, and the weights of a tensor, are signed 64-bit numbers in llama.cpp.
 _LARGEST = 2**63 - 1
-_ALIGNMENT_KEY = "general.alignment"
+_ALIGNMENT_KEY = b"general.alignment"
 _DEFAULT_ALIGNMENT = 32
 
 # Metadata values, by the number GGUF gives their type: the size of each fixed-size one.
@@ -56,9 +56,11 @@ def read_gguf(path: str | os.PathLike[str]) -> dict[str, Tensor]:
     the weights, so a file of many gigabytes is read in a moment. A file is read if
     llama.cpp would load it as far as its header and layout go: versions 2 and 3 of GGUF,
     in this machine's byte order, every tensor of a type llama.cpp knows, each tensor
-    where llama.cpp expects it, and all of them inside the file. Nanse is stricter in one
-    way: a metadata key may have at most 65,535 bytes, as GGUF's description says, where
-    llama.cpp takes up to 1 GiB. What the tensors hold, and the metadata, are not checked.
+    where llama.cpp expects it, and all of them inside the file. Nanse is stricter
+    in two ways: a metadata key may have at most 65,535 bytes, as GGUF's description says,
+    where llama.cpp takes up to 1 GiB; and a tensor's name must be UTF-8 text, as it is
+    given back as a str, where llama.cpp takes any bytes. What the tensors hold, and the
+    metadata, are not checked.
 
     Raises:
         InvalidFileError: The file is damaged, is not GGUF, or is one llama.cpp does not
@@ -131,8 +133,8 @@ class _Header:
         """Read an unsigned whole number of `size` bytes, little-endian."""
         return int.from_bytes(self.take(size), "little")
 
-    def name(self, longest: int, what: str) -> str:
-        """Read a key or a tensor's name: UTF-8 with no zero byte, of at most `longest` bytes.
+    def text(self, longest: int, what: str) -> bytes:
+        """Read a key or a tensor's name: bytes with no zero byte, at most `longest` of them.
 
         The length is checked before the text is read, so a damaged length cannot fill
         the memory.
@@ -142,12 +144,16 @@ class _Header:
             msg = f"the header has {what} of {amount(length, 'byte')}, more than {longest}"
             raise InvalidFileError(msg)
         raw = self.take(length)
-        # llama.cpp ends names with a zero, so one inside would cut the name short.
+        # llama.cpp ends keys and names with a zero, so one inside would cut them short.
         if b"\0" in raw:
             msg = f"the header has {what} with a zero byte in it"
             raise InvalidFileError(msg)
+        return raw
+
+    def name(self, longest: int, what: str) -> str:
+        """Read a tensor's name, which must also be UTF-8, as it is given back as a str."""
         try:
-            return raw.decode()
+            return self.text(longest, what).decode()
         except UnicodeDecodeError:
             msg = f"the header has {what} that is not UTF-8 text"
             raise InvalidFileError(msg) from None
@@ -185,38 +191,47 @@ def _refuse_more_than_fits(
 def _read_metadata(header: _Header, count: int) -> int:
     """Pass over the metadata, checking its form, and return the alignment it sets."""
     alignment = _DEFAULT_ALIGNMENT
-    keys: set[str] = set()
+    keys: set[bytes] = set()
     for _ in range(count):
-        key = header.name(_LONGEST_KEY, "a key")
+        # Keys are compared as the bytes they are, as llama.cpp compares them.
+        key = header.text(_LONGEST_KEY, "a key")
         if not key:
             msg = "the header has an empty metadata key"
             raise InvalidFileError(msg)
         if key in keys:
-            msg = f"the header has the metadata key {shown(key)} twice"
+            msg = f"the header has the metadata key {_shown_key(key)} twice"
             raise InvalidFileError(msg)
         keys.add(key)
         kind = header.number(4)
         if key == _ALIGNMENT_KEY:
             alignment = _alignment(header, kind)
         else:
-            _skip_value(header, key, kind)
+            _skip_value(header, _shown_key(key), kind)
     return alignment
+
+
+def _shown_key(key: bytes) -> str:
+    """Show a key in a message: as text if it is UTF-8, else as the bytes it is."""
+    try:
+        return shown(key.decode())
+    except UnicodeDecodeError:
+        return shown(key)
 
 
 def _alignment(header: _Header, kind: int) -> int:
     """Read the alignment of the data: a 32-bit unsigned power of 2."""
     if kind != _UINT32:
-        msg = f"{_ALIGNMENT_KEY} is not a 32-bit unsigned number"
+        msg = "general.alignment is not a 32-bit unsigned number"
         raise InvalidFileError(msg)
     alignment = header.number(4)
     if alignment == 0 or alignment & (alignment - 1):
-        msg = f"{_ALIGNMENT_KEY} is {alignment}, not a power of 2"
+        msg = f"general.alignment is {alignment}, not a power of 2"
         raise InvalidFileError(msg)
     return alignment
 
 
 def _skip_value(header: _Header, key: str, kind: int) -> None:
-    """Pass over one metadata value, checking only its form.
+    """Pass over one metadata value, checking only its form; `key` is shown for messages.
 
     An array holds numbers or texts, never arrays: GGUF's description allows arrays of
     arrays, but llama.cpp refuses them. Texts are passed over without being decoded. A
@@ -229,23 +244,23 @@ def _skip_value(header: _Header, key: str, kind: int) -> None:
         kind = header.number(4)
         count = header.number(8)
         if kind == _ARRAY:
-            msg = f"metadata {shown(key)} is an array of arrays, which llama.cpp does not load"
+            msg = f"metadata {key} is an array of arrays, which llama.cpp does not load"
             raise InvalidFileError(msg)
         if count > _MOST_IN_ARRAY:
             msg = (
-                f"metadata {shown(key)} has an array of {amount(count, 'value')},"
+                f"metadata {key} has an array of {amount(count, 'value')},"
                 f" more than the {_MOST_IN_ARRAY} llama.cpp reads"
             )
             raise InvalidFileError(msg)
         if kind == _TEXT and count * _SMALLEST_TEXT > header.left:
-            msg = f"metadata {shown(key)} has an array longer than the rest of the file"
+            msg = f"metadata {key} has an array longer than the rest of the file"
             raise InvalidFileError(msg)
     if kind == _TEXT:
         for _ in range(count):
             length = header.number(8)
             if length > _LONGEST_TEXT:
                 msg = (
-                    f"metadata {shown(key)} has a text of {amount(length, 'byte')},"
+                    f"metadata {key} has a text of {amount(length, 'byte')},"
                     f" more than the {_LONGEST_TEXT} llama.cpp reads"
                 )
                 raise InvalidFileError(msg)
@@ -253,7 +268,7 @@ def _skip_value(header: _Header, key: str, kind: int) -> None:
     elif kind in _FIXED_SIZE:
         header.skip(count * _FIXED_SIZE[kind])
     else:
-        msg = f"metadata {shown(key)} has a value of unknown type {kind}"
+        msg = f"metadata {key} has a value of unknown type {kind}"
         raise InvalidFileError(msg)
 
 
@@ -304,9 +319,11 @@ def _described(name: str, shape: tuple[int, ...], kind: int) -> Tensor:
         )
         raise InvalidFileError(msg)
     known = TYPES[kind]
-    if shape and shape[0] % known.block:
+    # A tensor of no dimensions has rows of 1 weight, as llama.cpp gives it lengths of 1.
+    row = shape[0] if shape else 1
+    if row % known.block:
         msg = (
-            f"tensor {shown(name)} has rows of {amount(shape[0], 'weight')},"
+            f"tensor {shown(name)} has rows of {amount(row, 'weight')},"
             f" not whole blocks of {known.block}, as {known.name} keeps them"
         )
         raise InvalidFileError(msg)

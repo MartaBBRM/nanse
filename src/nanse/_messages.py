@@ -9,7 +9,7 @@ _KEPT = 8
 _DIGITS_A_BIT = 0.30102999566398120
 
 
-def shown(text: str) -> str:
+def shown(text: str | bytes) -> str:
     """Show a name, a key or a type's name in a message, quoted, and cut short if it is long."""
     return _short(repr(text))
 
