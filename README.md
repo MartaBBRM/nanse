@@ -50,8 +50,8 @@ Labels `Q4_K_M` and `Q5_K_M` are predicted, as llama.cpp at commit `71cc0a444` m
 them from a model in F16 or BF16 with no options. What the predictions are checked
 against, in `tests/data`:
 
-- four files made with that commit (Llama-3.2-1B and SmolLM2-135M, in both labels):
-  every tensor;
+- six files made with that commit (Llama-3.2-1B, Qwen2.5-0.5B and SmolLM2-135M, in
+  both labels): every tensor;
 - files published on Hugging Face for 20 models, up to Llama-3.1-70B and Qwen2.5-72B:
   the size of each, to the byte, in both labels, and every tensor in those made since
   llama.cpp picks the layers that get more bits by their number (November 2024). In
