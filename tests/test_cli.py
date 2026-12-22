@@ -304,7 +304,6 @@ def test_the_help(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pipe")
-@pytest.mark.xfail(strict=True, raises=BrokenPipeError, reason="red: traceback")
 def test_output_to_a_reader_that_has_gone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # As in `nanse read model.gguf | head -1`, once head has read its line and gone.
     read_end, write_end = os.pipe()

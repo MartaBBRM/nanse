@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -39,7 +40,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         # As other commands say it: the path, then what the system said.
         sys.stderr.write(f"nanse: {error.filename}: {error.strerror}\n")
         return 1
-    sys.stdout.write((_as_json(tensors) if arguments.json else _as_table(tensors)) + "\n")
+    try:
+        sys.stdout.write((_as_json(tensors) if arguments.json else _as_table(tensors)) + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader has gone, as head does once it has its lines. Python would try the
+        # output again at exit, so from here it goes nowhere.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
     return 0
 
 
