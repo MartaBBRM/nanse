@@ -6,6 +6,10 @@ Notable changes to Nanse. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
+First public release.
+
 ### Added
 
 - `read_gguf`: the type and shape of every tensor in a GGUF file, read from its header
@@ -27,4 +31,5 @@ Notable changes to Nanse. The format follows
   `UnsupportedQuantizationError` and `InvalidFileError`, which are also `ValueError`.
   Values of the wrong type raise `TypeError`.
 
-[Unreleased]: https://github.com/MartaBBRM/nanse/commits/main
+[Unreleased]: https://github.com/MartaBBRM/nanse/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/MartaBBRM/nanse/releases/tag/v0.1.0
