@@ -128,6 +128,52 @@ stores it:
 
 Tensor types and their sizes are those of llama.cpp at commit `71cc0a444`.
 
+## What Nanse promises, and what it does not
+
+- Sizes are whole numbers of bytes, from the shape of each tensor and the block size of
+  its type; bits per weight are worked out from them only to be shown.
+- A prediction follows llama.cpp at commit `71cc0a444`, quantizing a GGUF file in F16 or
+  BF16 made by its own converter, with no options; an importance matrix does not change
+  the types of these labels. Options that choose types, such as `--tensor-type`,
+  `--output-tensor-type` or `--pure`, are not predicted, and a newer llama.cpp may pick
+  differently.
+- Five model types are read, each from one class: `LlamaForCausalLM`,
+  `MistralForCausalLM`, `Qwen2ForCausalLM`, `Qwen3ForCausalLM` and `Gemma2ForCausalLM`.
+  Any other config is refused with `InvalidModelError`, never guessed at, and so is a
+  model llama.cpp cannot load: more than 512 layers, heads that do not split evenly over
+  the key-value heads, or a tensor of more than 2**63 - 1 weights.
+- It predicts the file, not the memory a model takes when it runs: the KV cache and the
+  buffers for computing grow with the context and are not counted.
+- `read_gguf` reads only the header. It checks the header and the layout of the data as
+  llama.cpp does, not what the metadata or the weights say. A file that changes while
+  its header is read is refused with `InvalidFileError`, as far as its size and the times
+  the system keeps for it show.
+
+## Why the name Nanse?
+
+Nanše, or Nanshe, is a Sumerian goddess of the city-state of Lagash. She kept weights and
+measures honest: [her hymn](https://etcsl.orinst.ox.ac.uk/cgi-bin/etcsl.cgi?text=t.4.14.1)
+(lines 137–153) counts among wrongdoers whoever puts a small weight in place of a large
+one. She also read dreams. Gudea, ruler of Lagash, dreamed of a warrior holding a tablet
+of lapis lazuli; Nanše told him it was the god Nindub, putting on the tablet the plan of
+the temple Gudea was to build
+([Gudea Cylinder A](https://etcsl.orinst.ox.ac.uk/cgi-bin/etcsl.cgi?text=t.2.1.7),
+lines 124–151). She read the building before it stood. Nanse weighs a file honestly
+before it is made.
+
+## Development
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync
+make install-hooks  # checks on commit, the full gate on push
+make gate           # lint, strict type checks, tests with coverage and doctests
+```
+
+`make mutate` runs mutation testing and `make gate-matrix` runs the tests on every
+supported Python.
+
 ## License
 
-MIT, © Marta Błahuta.
+[MIT](https://github.com/MartaBBRM/nanse/blob/main/LICENSE) © 2026 Marta Błahuta
