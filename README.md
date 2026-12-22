@@ -13,7 +13,8 @@ every tensor llama.cpp will write for it, before any file is made:
 ```python
 >>> import json
 >>> from nanse import Architecture
->>> config = json.loads("""{"model_type": "qwen3", "num_hidden_layers": 28,
+>>> config = json.loads("""{"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3",
+...     "num_hidden_layers": 28,
 ...     "hidden_size": 1024, "intermediate_size": 3072, "num_attention_heads": 16,
 ...     "num_key_value_heads": 8, "head_dim": 128, "vocab_size": 151936,
 ...     "tie_word_embeddings": true}""")

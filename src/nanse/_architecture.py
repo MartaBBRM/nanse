@@ -40,6 +40,14 @@ _MORE_IN_A_LAYER = {
         ("post_ffw_norm.weight", ("embedding",)),
     ),
 }
+# The class llama.cpp's converter is chosen by, from the first of the config's architectures.
+_CLASSES = {
+    "gemma2": "Gemma2ForCausalLM",
+    "llama": "LlamaForCausalLM",
+    "mistral": "MistralForCausalLM",
+    "qwen2": "Qwen2ForCausalLM",
+    "qwen3": "Qwen3ForCausalLM",
+}
 # Gemma 2 ties the output to the token embedding whatever the config says; for the other
 # types, transformers leaves them untied unless tie_word_embeddings says otherwise.
 _ALWAYS_TIED = {"gemma2"}
@@ -63,7 +71,8 @@ class Architecture:
         InvalidModelError: The model type is not one Nanse knows, or a size is not positive.
 
     Example:
-        >>> config = {"model_type": "llama", "num_hidden_layers": 30, "hidden_size": 576,
+        >>> config = {"architectures": ["LlamaForCausalLM"], "model_type": "llama",
+        ...           "num_hidden_layers": 30, "hidden_size": 576,
         ...           "intermediate_size": 1536, "num_attention_heads": 9,
         ...           "num_key_value_heads": 3, "vocab_size": 49152,
         ...           "tie_word_embeddings": True}
@@ -88,8 +97,8 @@ class Architecture:
         if not isinstance(self.model_type, str):
             msg = f"model_type must be a str, not {type_name(self.model_type)}"
             raise TypeError(msg)
-        if self.model_type not in _MORE_IN_A_LAYER:
-            known = ", ".join(sorted(_MORE_IN_A_LAYER))
+        if self.model_type not in _CLASSES:
+            known = ", ".join(sorted(_CLASSES))
             msg = f"model type {shown(self.model_type)} is not one Nanse knows: {known}"
             raise InvalidModelError(msg)
         for field in _SIZES:
@@ -112,7 +121,8 @@ class Architecture:
         Raises:
             TypeError: The config is not a mapping.
             InvalidModelError: The config lacks a size, gives one that is not a positive
-                whole number, or is of a model type Nanse does not know.
+                whole number, is of a model type Nanse does not know, or names a class
+                other than the one llama.cpp converts for its model type.
         """
         if not isinstance(config, Mapping):
             msg = f"the config must be a mapping, such as a dict, not {type_name(config)}"
@@ -121,6 +131,7 @@ class Architecture:
         if not isinstance(model_type, str):
             msg = f"the config gives model_type as {written(model_type)}, not a str"
             raise InvalidModelError(msg)
+        _check_class(config, model_type)
         embedding = _size(config, "hidden_size")
         heads = _size(config, "num_attention_heads")
         # The converter splits the embedding over the heads when head_dim is missing or null.
@@ -149,7 +160,8 @@ class Architecture:
         """Give the shape of every tensor, row length first, as in the GGUF file.
 
         Example:
-            >>> config = {"model_type": "qwen3", "num_hidden_layers": 28, "hidden_size": 1024,
+            >>> config = {"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3",
+            ...           "num_hidden_layers": 28, "hidden_size": 1024,
             ...           "intermediate_size": 3072, "num_attention_heads": 16,
             ...           "num_key_value_heads": 8, "head_dim": 128, "vocab_size": 151936,
             ...           "tie_word_embeddings": True}
@@ -191,6 +203,21 @@ def _size(config: Mapping[str, object], key: str, default: int | None = None) ->
     return size
 
 
+def _check_class(config: Mapping[str, object], model_type: str) -> None:
+    """Refuse a config whose class is not the one llama.cpp converts for its model type."""
+    classes = config.get("architectures")
+    if not isinstance(classes, list) or not classes:
+        msg = f"the config gives architectures as {written(classes)}, not a list of class names"
+        raise InvalidModelError(msg)
+    expected = _CLASSES.get(model_type)
+    if expected is not None and classes[0] != expected:
+        msg = (
+            f"the config's class {written(classes[0])} is not {expected},"
+            f" which llama.cpp converts for model type {shown(model_type)}"
+        )
+        raise InvalidModelError(msg)
+
+
 def _tied(config: Mapping[str, object], model_type: str) -> bool:
     """Tell whether the output shares the token embedding, so no output.weight is written."""
     if model_type in _ALWAYS_TIED:
@@ -203,11 +230,17 @@ def _tied(config: Mapping[str, object], model_type: str) -> bool:
 
 
 def _rope_type(config: Mapping[str, object]) -> object:
-    """Give the RoPE type the converter reads, from rope_parameters or rope_scaling."""
+    """Give the RoPE type the converter reads, from rope_parameters or rope_scaling.
+
+    Settings split by kind of layer are read under full_attention, and "type" stands for
+    "rope_type" only in settings that are not split, as the converter has it.
+    """
     rope = config.get("rope_parameters", config.get("rope_scaling")) or {}
-    if isinstance(rope, Mapping):
-        rope = rope.get("full_attention", rope)
     if not isinstance(rope, Mapping):
         return None
-    kind = rope.get("rope_type", rope.get("type"))
+    if "full_attention" in rope or "sliding_attention" in rope:
+        rope = rope.get("full_attention", rope)
+        kind = rope.get("rope_type") if isinstance(rope, Mapping) else None
+    else:
+        kind = rope.get("rope_type", rope.get("type"))
     return kind.lower() if isinstance(kind, str) else None

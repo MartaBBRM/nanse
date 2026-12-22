@@ -81,10 +81,6 @@ def test_the_real_models_cover_every_model_type() -> None:
     }
 
 
-# The converter reads "type" for "rope_type" only at the top, with no per-layer-kind keys.
-_RED_TYPE = pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: type too deep")
-
-
 class TestFromConfig:
     def test_sizes_are_read_from_their_keys(self) -> None:
         assert Architecture.from_config(_SMOLLM2) == Architecture(**_sizes())
@@ -152,12 +148,10 @@ class TestFromConfig:
             {"model_type": "qwen2", "rope_scaling": {"rope_type": "llama3"}},
             pytest.param(
                 {"rope_parameters": {"full_attention": {"type": "llama3"}}},
-                marks=_RED_TYPE,
                 id="type under full_attention",
             ),
             pytest.param(
                 {"rope_scaling": {"type": "llama3", "sliding_attention": {}}},
-                marks=_RED_TYPE,
                 id="type beside sliding_attention",
             ),
         ],
@@ -251,10 +245,6 @@ class TestRefusedConfig:
         assert str(error.value) == f"the config must be a mapping, such as a dict, not {name}"
 
 
-_RED_CLASSES = pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red")
-
-
-@_RED_CLASSES
 @pytest.mark.parametrize(
     ("architectures", "written"),
     [(..., "None"), ([], "[]"), ("LlamaForCausalLM", "'LlamaForCausalLM'")],
@@ -267,7 +257,6 @@ def test_a_config_without_a_list_of_classes(architectures: object, written: str)
     )
 
 
-@_RED_CLASSES
 @pytest.mark.parametrize(
     ("architectures", "written"),
     [
