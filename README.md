@@ -5,6 +5,28 @@ Predict the size and the tensor types of a llama.cpp GGUF file from a model's
 
 **Status:** early work, not released yet.
 
+## The tensors of a model, from its config
+
+`Architecture.from_config` reads a model's `config.json` and gives the name and shape of
+every tensor llama.cpp will write for it, before any file is made:
+
+```python
+>>> import json
+>>> from nanse import Architecture
+>>> config = json.loads("""{"model_type": "qwen3", "num_hidden_layers": 28,
+...     "hidden_size": 1024, "intermediate_size": 3072, "num_attention_heads": 16,
+...     "num_key_value_heads": 8, "head_dim": 128, "vocab_size": 151936,
+...     "tie_word_embeddings": true}""")
+>>> shapes = Architecture.from_config(config).shapes
+>>> len(shapes), shapes["blk.0.attn_q.weight"], shapes["blk.0.attn_q_norm.weight"]
+(310, (1024, 2048), (128,))
+
+```
+
+Model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2` are read. On 18 models of
+these types, from SmolLM2-135M to Qwen2.5-32B, every tensor name and shape matches the
+GGUF files published for them.
+
 ## Read a GGUF file
 
 `read_gguf` reads the type and shape of every tensor from the header of a GGUF file,

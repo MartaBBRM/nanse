@@ -12,5 +12,9 @@ Notable changes to Nanse. The format follows
   alone and checked as llama.cpp checks them when it loads the file.
 - `Tensor`: a tensor's type and shape, and the weights and bytes they give, for every
   tensor type of llama.cpp at commit `71cc0a444`.
-- `NanseError`, the base of `InvalidTensorError` and `InvalidFileError`, which are also
-  `ValueError`. Values of the wrong type raise `TypeError`.
+- `Architecture`: the sizes of a model, read from its `config.json` with
+  `Architecture.from_config`, and the shape of every tensor llama.cpp writes for it, for
+  model types `llama`, `mistral`, `qwen2`, `qwen3` and `gemma2`.
+- `NanseError`, the base of `InvalidTensorError`, `InvalidModelError` and
+  `InvalidFileError`, which are also `ValueError`. Values of the wrong type raise
+  `TypeError`.
