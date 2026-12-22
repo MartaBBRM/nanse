@@ -3,7 +3,16 @@
 Predict the type, shape and bytes of every tensor of a llama.cpp GGUF file from a
 model's `config.json`, before the file exists.
 
-**Status:** early work, not released yet.
+> Status: alpha. The API may still change before 1.0.
+
+## Install
+
+```sh
+pip install nanse
+```
+
+or `uv add nanse`. Requires Python 3.11 or newer. No dependencies. To run the command
+without installing it: `uvx nanse predict config.json Q4_K_M`.
 
 ## The tensors of a model, from its config
 
