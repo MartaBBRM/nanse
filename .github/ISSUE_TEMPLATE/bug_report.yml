@@ -1,0 +1,38 @@
+name: Bug report
+description: Something gives a wrong result, raises the wrong error or crashes.
+labels: [bug]
+body:
+  - type: textarea
+    id: code
+    attributes:
+      label: Smallest code that shows the problem
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Paste the full traceback if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Model, if the problem is with one
+      description: >-
+        Where its config.json or GGUF file can be downloaded, such as a Hugging Face link,
+        and for a wrong prediction the llama.cpp version and options that made the file.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: nanse and Python, e.g. nanse 0.1.0 on Python 3.13.
+    validations:
+      required: true

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use Nanse in your work, please cite it as below."
+title: "Nanse: predict a llama.cpp GGUF file from a model's config.json"
+type: software
+authors:
+  - family-names: "Błahuta"
+    given-names: "Marta"
+license: MIT
+version: "0.1.0.dev0"
+repository-code: "https://github.com/MartaBBRM/nanse"
+keywords:
+  - GGUF
+  - llama.cpp
+  - quantization
+  - Q4_K_M
+  - model size
