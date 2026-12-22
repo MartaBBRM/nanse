@@ -2,16 +2,75 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from collections.abc import Mapping
+from nanse._errors import InvalidModelError
+from nanse._messages import number, shown, type_name, written
+
+# The llama.cpp files the rules below come from, at _ggml.LLAMA_CPP: conversion/llama.py,
+# qwen.py and gemma.py, and gguf-py/gguf/constants.py for the names.
+
+# Tensors of every layer, by name, with their shapes in terms of the sizes they depend on.
+_LAYER = (
+    ("attn_norm.weight", ("embedding",)),
+    ("attn_q.weight", ("embedding", "query")),
+    ("attn_k.weight", ("embedding", "key_value")),
+    ("attn_v.weight", ("embedding", "key_value")),
+    ("attn_output.weight", ("query", "embedding")),
+    ("ffn_norm.weight", ("embedding",)),
+    ("ffn_gate.weight", ("embedding", "feed_forward")),
+    ("ffn_up.weight", ("embedding", "feed_forward")),
+    ("ffn_down.weight", ("feed_forward", "embedding")),
+)
+_MORE_IN_A_LAYER = {
+    "llama": (),
+    "mistral": (),
+    "qwen2": (
+        ("attn_q.bias", ("query",)),
+        ("attn_k.bias", ("key_value",)),
+        ("attn_v.bias", ("key_value",)),
+    ),
+    "qwen3": (
+        ("attn_q_norm.weight", ("head",)),
+        ("attn_k_norm.weight", ("head",)),
+    ),
+    "gemma2": (
+        ("post_attention_norm.weight", ("embedding",)),
+        ("post_ffw_norm.weight", ("embedding",)),
+    ),
+}
+# Gemma 2 ties the output to the token embedding whatever the config says; for the other
+# types, transformers leaves them untied unless tie_word_embeddings says otherwise.
+_ALWAYS_TIED = {"gemma2"}
+# Of these types, only the Llama converter (llama, mistral) writes rope_freqs, and only for
+# RoPE scaled the Llama 3 way.
+_LLAMA_CONVERTER = {"llama", "mistral"}
+
+_SIZES = ("layers", "embedding", "feed_forward", "heads", "kv_heads", "head", "vocabulary")
 
 
 @dataclass(frozen=True, slots=True)
 class Architecture:
-    """The sizes of a model that decide which tensors its GGUF file holds, and their shapes."""
+    """The sizes of a model that decide which tensors its GGUF file holds, and their shapes.
+
+    Sizes are positive ints: layers, the embedding and feed-forward lengths, the attention
+    heads and key-value heads, the length of a head and the vocabulary. `tied` says the
+    output shares the token embedding, and `rope_factors` that rope_freqs is written.
+
+    Raises:
+        TypeError: A size is not an int, or a flag not a bool.
+        InvalidModelError: The model type is not one Nanse knows, or a size is not positive.
+
+    Example:
+        >>> config = {"model_type": "llama", "num_hidden_layers": 30, "hidden_size": 576,
+        ...           "intermediate_size": 1536, "num_attention_heads": 9,
+        ...           "num_key_value_heads": 3, "vocab_size": 49152,
+        ...           "tie_word_embeddings": True}
+        >>> model = Architecture.from_config(config)
+        >>> model.shapes["blk.0.attn_k.weight"], len(model.shapes)
+        ((576, 192), 272)
+    """
 
     model_type: str
     layers: int
@@ -26,14 +85,129 @@ class Architecture:
 
     def __post_init__(self) -> None:
         """Check the model type, the sizes and the flags."""
-        raise NotImplementedError
+        if not isinstance(self.model_type, str):
+            msg = f"model_type must be a str, not {type_name(self.model_type)}"
+            raise TypeError(msg)
+        if self.model_type not in _MORE_IN_A_LAYER:
+            known = ", ".join(sorted(_MORE_IN_A_LAYER))
+            msg = f"model type {shown(self.model_type)} is not one Nanse knows: {known}"
+            raise InvalidModelError(msg)
+        for field in _SIZES:
+            size = getattr(self, field)
+            if type(size) is not int:
+                msg = f"{field} must be an int, not {type_name(size)}"
+                raise TypeError(msg)
+            if size < 1:
+                msg = f"{field} is {number(size)}, not a positive number"
+                raise InvalidModelError(msg)
+        for field in ("tied", "rope_factors"):
+            if type(getattr(self, field)) is not bool:
+                msg = f"{field} must be a bool, not {type_name(getattr(self, field))}"
+                raise TypeError(msg)
 
     @classmethod
     def from_config(cls, config: Mapping[str, object]) -> Architecture:
-        """Read the architecture from a model's config.json, as llama.cpp's converter does."""
-        raise NotImplementedError
+        """Read the architecture from a model's config.json, as llama.cpp's converter does.
+
+        Raises:
+            TypeError: The config is not a mapping.
+            InvalidModelError: The config lacks a size, gives one that is not a positive
+                whole number, or is of a model type Nanse does not know.
+        """
+        if not isinstance(config, Mapping):
+            msg = f"the config must be a mapping, such as a dict, not {type_name(config)}"
+            raise TypeError(msg)
+        model_type = config.get("model_type")
+        if not isinstance(model_type, str):
+            msg = f"the config gives model_type as {written(model_type)}, not a str"
+            raise InvalidModelError(msg)
+        embedding = _size(config, "hidden_size")
+        heads = _size(config, "num_attention_heads")
+        # The converter splits the embedding over the heads when head_dim is missing or null.
+        if config.get("head_dim") is None:
+            if embedding % heads:
+                msg = f"hidden_size {embedding} does not split evenly over {heads} heads"
+                raise InvalidModelError(msg)
+            head = embedding // heads
+        else:
+            head = _size(config, "head_dim")
+        return cls(
+            model_type,
+            layers=_size(config, "num_hidden_layers"),
+            embedding=embedding,
+            feed_forward=_size(config, "intermediate_size"),
+            heads=heads,
+            kv_heads=_size(config, "num_key_value_heads", default=heads),
+            head=head,
+            vocabulary=_size(config, "vocab_size"),
+            tied=_tied(config, model_type),
+            rope_factors=model_type in _LLAMA_CONVERTER and _rope_type(config) == "llama3",
+        )
 
     @property
     def shapes(self) -> dict[str, tuple[int, ...]]:
-        """Give the shape of every tensor, row length first, as in the GGUF file."""
-        raise NotImplementedError
+        """Give the shape of every tensor, row length first, as in the GGUF file.
+
+        Example:
+            >>> config = {"model_type": "qwen3", "num_hidden_layers": 28, "hidden_size": 1024,
+            ...           "intermediate_size": 3072, "num_attention_heads": 16,
+            ...           "num_key_value_heads": 8, "head_dim": 128, "vocab_size": 151936,
+            ...           "tie_word_embeddings": True}
+            >>> Architecture.from_config(config).shapes["blk.0.attn_q.weight"]
+            (1024, 2048)
+        """
+        length = {
+            "embedding": self.embedding,
+            "feed_forward": self.feed_forward,
+            "query": self.heads * self.head,
+            "key_value": self.kv_heads * self.head,
+            "head": self.head,
+        }
+        shapes: dict[str, tuple[int, ...]] = {
+            "token_embd.weight": (self.embedding, self.vocabulary)
+        }
+        if not self.tied:
+            shapes["output.weight"] = (self.embedding, self.vocabulary)
+        shapes["output_norm.weight"] = (self.embedding,)
+        if self.rope_factors:
+            # One factor for every two dimensions of a head.
+            shapes["rope_freqs.weight"] = (-(-self.head // 2),)
+        layer = _LAYER + _MORE_IN_A_LAYER[self.model_type]
+        for block in range(self.layers):
+            for name, sizes in layer:
+                shapes[f"blk.{block}.{name}"] = tuple(length[size] for size in sizes)
+        return shapes
+
+
+def _size(config: Mapping[str, object], key: str, default: int | None = None) -> int:
+    """Read a size from the config: a positive whole number."""
+    size = config.get(key, default)
+    if size is None:
+        msg = f"the config has no {key}"
+        raise InvalidModelError(msg)
+    if type(size) is not int or size < 1:
+        msg = f"the config gives {key} as {written(size)}, not a positive whole number"
+        raise InvalidModelError(msg)
+    return size
+
+
+def _tied(config: Mapping[str, object], model_type: str) -> bool:
+    """Tell whether the output shares the token embedding, so no output.weight is written."""
+    if model_type in _ALWAYS_TIED:
+        return True
+    tied = config.get("tie_word_embeddings", False)
+    if type(tied) is not bool:
+        msg = f"the config gives tie_word_embeddings as {written(tied)}, not true or false"
+        raise InvalidModelError(msg)
+    return tied
+
+
+def _rope_type(config: Mapping[str, object]) -> object:
+    """Give the RoPE type the converter reads, from rope_parameters or rope_scaling."""
+    rope = config.get("rope_parameters", config.get("rope_scaling")) or {}
+    if isinstance(rope, Mapping):
+        rope = rope.get("full_attention", rope)
+    if not isinstance(rope, Mapping):
+        return None
+    kind = rope.get("rope_type", rope.get("type"))
+    return kind.lower() if isinstance(kind, str) else None

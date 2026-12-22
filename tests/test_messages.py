@@ -58,6 +58,5 @@ def test_a_type_is_named_short() -> None:
     ],
     ids=["int", "huge int", "str", "float", "bool", "long str"],
 )
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
 def test_a_value_is_written_short(value: object, text: str) -> None:
     assert written(value) == text

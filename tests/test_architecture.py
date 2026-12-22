@@ -8,8 +8,6 @@ from hypothesis import strategies as st
 
 from nanse import Architecture, InvalidModelError
 
-pytestmark = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
-
 # Configs and tensor shapes of real models: config.json from the model's repository, and
 # the shape of every tensor from the header of a Q4_K_M file of it on Hugging Face.
 _MODELS = sorted((Path(__file__).parent / "data" / "models").glob("*.json"))
