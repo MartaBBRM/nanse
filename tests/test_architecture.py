@@ -279,11 +279,7 @@ def test_a_class_nanse_does_not_read_for_the_model_type(
     )
 
 
-_RED = pytest.mark.xfail(strict=True, raises=pytest.fail.Exception, reason="red: guessed")
-
-
 class TestWhatNanseDoesNotGuess:
-    @_RED
     @pytest.mark.parametrize(
         ("model_type", "key"),
         [
@@ -316,13 +312,11 @@ class TestWhatNanseDoesNotGuess:
         model = Architecture.from_config(_config(model_type=model_type, **changes))
         assert model == Architecture.from_config(_config(model_type=model_type))
 
-    @_RED
     def test_a_bias_flag_that_is_not_a_bool(self) -> None:
         with pytest.raises(InvalidModelError) as error:
             Architecture.from_config(_config(attention_bias="no"))
         assert str(error.value) == ("the config gives attention_bias as 'no', not true or false")
 
-    @_RED
     @pytest.mark.parametrize("model_type", ["mistral", "qwen2", "qwen3", "gemma2"])
     def test_key_value_heads_not_given(self, model_type: str) -> None:
         # transformers gives each of these types its own default, not the heads.
@@ -333,7 +327,6 @@ class TestWhatNanseDoesNotGuess:
             f" for model type {model_type!r}"
         )
 
-    @_RED
     @pytest.mark.parametrize("model_type", ["qwen3", "gemma2"])
     def test_a_head_length_not_given(self, model_type: str) -> None:
         with pytest.raises(InvalidModelError) as error:
@@ -346,7 +339,6 @@ class TestWhatNanseDoesNotGuess:
     def test_a_head_length_split_from_the_embedding(self, model_type: str) -> None:
         assert Architecture.from_config(_config(model_type=model_type)).head == 64
 
-    @_RED
     @pytest.mark.parametrize(
         "name", ["Qwen/Qwen3-Reranker-0.6B", "/models/qwen3-reranker-4b", "Qwen3-VL-Reranker-2B"]
     )
@@ -362,7 +354,6 @@ class TestWhatNanseDoesNotGuess:
         config = _config(model_type="qwen3", _name_or_path="Qwen/Qwen3-0.6B")
         assert Architecture.from_config(config).model_type == "qwen3"
 
-    @_RED
     @pytest.mark.parametrize(
         ("changes", "length"),
         [
@@ -379,6 +370,11 @@ class TestWhatNanseDoesNotGuess:
         assert str(error.value) == (
             f"{length} is 1, which makes a matrix of one row that llama.cpp does not quantize"
         )
+
+
+def test_heads_as_many_as_the_length_of_a_head_make_no_matrix_of_one_row() -> None:
+    model = Architecture(**_sizes(heads=8, kv_heads=8, head=8, embedding=64))
+    assert model.shapes["blk.0.attn_k.weight"] == (64, 64)
 
 
 class TestLimits:

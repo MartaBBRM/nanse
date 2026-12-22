@@ -51,6 +51,17 @@ _CLASSES = {
     "qwen2": "Qwen2ForCausalLM",
     "qwen3": "Qwen3ForCausalLM",
 }
+# Model types for which transformers gives num_key_value_heads, or head_dim, a default of
+# its own when the config leaves it out, not the number of heads, or the embedding split
+# over the heads.
+_OWN_KEY_VALUE_HEADS = {"mistral", "qwen2", "qwen3", "gemma2"}
+_OWN_HEAD_LENGTH = {"qwen3", "gemma2"}
+# Biases the converter writes when the config asks for them; qwen2 has its attention
+# biases whatever the config says.
+_BIASES = ("attention_bias", "mlp_bias")
+_ALWAYS_BIASED = {"qwen2": "attention_bias"}
+# Words in _name_or_path by which the converter knows a Qwen3 reranker (conversion/qwen.py).
+_RERANKERS = ("qwen3-reranker", "qwen3-vl-reranker")
 # Gemma 2 ties the output to the token embedding whatever the config says; for the other
 # types, transformers leaves them untied unless tie_word_embeddings says otherwise.
 _ALWAYS_TIED = {"gemma2"}
@@ -148,6 +159,20 @@ class Architecture:
                 " more than the 2**63 - 1 llama.cpp counts"
             )
             raise InvalidModelError(msg)
+        # ggml_n_dims takes a matrix of one row for a vector, which is not quantized.
+        for length, size in (
+            ("the embedding", self.embedding),
+            ("the vocabulary", self.vocabulary),
+            ("the feed-forward length", self.feed_forward),
+            ("the heads' length", self.heads * self.head),
+            ("the key-value heads' length", self.kv_heads * self.head),
+        ):
+            if size == 1:
+                msg = (
+                    f"{length} is 1, which makes a matrix of one row"
+                    " that llama.cpp does not quantize"
+                )
+                raise InvalidModelError(msg)
 
     @classmethod
     def from_config(cls, config: Mapping[str, object]) -> Architecture:
@@ -167,12 +192,16 @@ class Architecture:
             msg = f"the config gives model_type as {written(model_type)}, not a str"
             raise InvalidModelError(msg)
         _check_class(config, model_type)
+        _check_not_guessed(config, model_type)
         embedding = _size(config, "hidden_size")
         heads = _size(config, "num_attention_heads")
         # The converter splits the embedding over the heads when head_dim is missing or null.
         if config.get("head_dim") is None:
             if embedding % heads:
-                msg = f"hidden_size {embedding} does not split evenly over {heads} heads"
+                msg = (
+                    f"hidden_size {number(embedding)} does not split evenly over"
+                    f" {number(heads)} heads"
+                )
                 raise InvalidModelError(msg)
             head = embedding // heads
         else:
@@ -249,6 +278,42 @@ def _check_class(config: Mapping[str, object], model_type: str) -> None:
         msg = (
             f"the config's class {written(classes[0])} is not {expected},"
             f" the only class Nanse reads for model type {shown(model_type)}"
+        )
+        raise InvalidModelError(msg)
+
+
+def _check_not_guessed(config: Mapping[str, object], model_type: str) -> None:
+    """Refuse a config whose tensors Nanse could only guess at."""
+    for key in _BIASES:
+        biased = config.get(key, False)
+        if type(biased) is not bool:
+            msg = f"the config gives {key} as {written(biased)}, not true or false"
+            raise InvalidModelError(msg)
+        if biased and _ALWAYS_BIASED.get(model_type) != key:
+            msg = (
+                f"the config asks for biases ({key}), whose tensors Nanse does not predict"
+                f" for model type {shown(model_type)}"
+            )
+            raise InvalidModelError(msg)
+    for key, types in (
+        ("num_key_value_heads", _OWN_KEY_VALUE_HEADS),
+        ("head_dim", _OWN_HEAD_LENGTH),
+    ):
+        if model_type in types and config.get(key) is None:
+            msg = (
+                f"the config has no {key}, which Nanse does not guess"
+                f" for model type {shown(model_type)}"
+            )
+            raise InvalidModelError(msg)
+    name = config.get("_name_or_path")
+    if (
+        model_type == "qwen3"
+        and isinstance(name, str)
+        and any(reranker in name.lower() for reranker in _RERANKERS)
+    ):
+        msg = (
+            "the config is of a Qwen3 reranker, which llama.cpp converts with more tensors"
+            " than Nanse predicts"
         )
         raise InvalidModelError(msg)
 
