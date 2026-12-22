@@ -171,10 +171,12 @@ def _layers_in_file_order(
         found = _SOURCE.fullmatch(name)
         if found is None:
             continue
-        layer = int(found[1])
-        if layer >= layers:
-            msg = f"the weight map names {name}, but the model has {layers} layers"
+        # A number longer than any layer count is refused before int(), which stops at
+        # 4300 digits.
+        if len(found[1]) > len(str(layers)) or int(found[1]) >= layers:
+            msg = f"the weight map names {shown(name)}, but the model has {layers} layers"
             raise InvalidModelError(msg)
+        layer = int(found[1])
         met[_KIND[found[2]]].append(layer)
     for source, kind in _KIND.items():
         if len(met[kind]) < layers:

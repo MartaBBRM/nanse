@@ -205,7 +205,7 @@ class TestLegacy:
             (
                 {**_weight_map(16, {}), "model.layers.16.mlp.down_proj.weight": "x"},
                 (
-                    "the weight map names model.layers.16.mlp.down_proj.weight,"
+                    "the weight map names 'model.layers.16.mlp.down_proj.weight',"
                     " but the model has 16 layers"
                 ),
             ),
@@ -239,7 +239,6 @@ class TestLegacy:
             f"the weight map must map tensor names to file names, both str, not {written}"
         )
 
-    @pytest.mark.xfail(strict=True, raises=ValueError, reason="red: int() of 5000 digits")
     def test_a_layer_number_of_5000_digits(self) -> None:
         model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
         name = "model.layers." + "9" * 5000 + ".mlp.down_proj.weight"
