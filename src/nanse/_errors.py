@@ -9,5 +9,9 @@ class InvalidTensorError(NanseError):
     """A tensor's type or shape is not one llama.cpp can store."""
 
 
+class InvalidModelError(NanseError):
+    """A model's config or architecture is not one Nanse can read."""
+
+
 class InvalidFileError(NanseError):
     """A GGUF file is damaged, or llama.cpp would not load it."""

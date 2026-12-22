@@ -12,6 +12,11 @@ def shown(text: str | bytes) -> str:
     return _short(repr(text))
 
 
+def written(value: object) -> str:
+    """Write a value for a message, short; an int too long to write is cut by its digits."""
+    raise NotImplementedError
+
+
 def type_name(value: object) -> str:
     """Name the type of a value, cut short if long; None is named None."""
     if value is None:

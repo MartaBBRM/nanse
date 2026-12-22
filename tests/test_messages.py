@@ -1,6 +1,6 @@
 import pytest
 
-from nanse._messages import amount, number, shown, type_name
+from nanse._messages import amount, number, shown, type_name, written
 
 
 @pytest.mark.parametrize(
@@ -44,3 +44,20 @@ def test_a_type_is_named_short() -> None:
     assert type_name(long_name()) == "LLLLLLLL…LLLLLLLL (50 characters)"
     assert type_name(None) == "None"
     assert type_name(1.5) == "float"
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (5, "5"),
+        (10**5000, "10000000…00000000 (5001 digits)"),
+        ("576", "'576'"),
+        (2.5, "2.5"),
+        (True, "True"),
+        ("x" * 50, "'xxxxxxx…xxxxxxx' (52 characters)"),
+    ],
+    ids=["int", "huge int", "str", "float", "bool", "long str"],
+)
+@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="red: not built")
+def test_a_value_is_written_short(value: object, text: str) -> None:
+    assert written(value) == text
