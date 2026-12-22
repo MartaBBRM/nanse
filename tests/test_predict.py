@@ -218,6 +218,30 @@ class TestLegacy:
             predict_legacy(model, "Q4_K_M", weight_map)
         assert str(error.value) == message
 
+    @pytest.mark.xfail(
+        strict=True, raises=(pytest.fail.Exception, AssertionError), reason="red: not checked"
+    )
+    @pytest.mark.parametrize(
+        ("extra", "written"),
+        [
+            ({7: "model.safetensors"}, "int 7"),
+            ({"model.norm.weight": None}, "None"),
+            ({"model.norm.weight": 1}, "int 1"),
+            ({"model.norm.weight": ["a.safetensors"]}, "list ['a.safetensors']"),
+        ],
+        ids=["a key that is an int", "a file that is None", "a file that is an int", "a list"],
+    )
+    def test_a_weight_map_of_names_that_are_not_str(
+        self, extra: dict[Any, Any], written: str
+    ) -> None:
+        weight_map: dict[Any, Any] = {**_weight_map(16, {}), **extra}
+        model = _architecture(layers=16, embedding=512, heads=8, kv_heads=4)
+        with pytest.raises(TypeError) as error:
+            predict_legacy(model, "Q4_K_M", weight_map)
+        assert str(error.value) == (
+            f"the weight map must map tensor names to file names, both str, not {written}"
+        )
+
     def test_a_weight_map_that_is_not_a_mapping(self) -> None:
         with pytest.raises(TypeError) as error:
             predict_legacy(_architecture(), "Q4_K_M", ["model.safetensors"])  # type: ignore[arg-type]
