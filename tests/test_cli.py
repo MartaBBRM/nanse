@@ -144,7 +144,6 @@ class TestPredict:
             for name, tensor in json.loads(out)["tensors"].items()
         } == expected
 
-    @pytest.mark.xfail(strict=True, reason="red: says nothing")
     def test_an_older_file_without_an_index_says_one_file_is_assumed(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

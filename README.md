@@ -96,7 +96,8 @@ total      310  596,049,920  390,753,280
 
 `nanse read model.gguf` does the same for a file, from its header. `--legacy` predicts as
 llama.cpp before b3999, with the model's `model.safetensors.index.json` if it is next to
-`config.json`, and `--json` writes every tensor as JSON, for other programs. Errors go to
+`config.json`, and otherwise says on standard error that it takes the model to be one
+safetensors file. `--json` writes every tensor as JSON, for other programs. Errors go to
 standard error, with exit status 1, or 2 for wrong arguments.
 
 ## Read a GGUF file

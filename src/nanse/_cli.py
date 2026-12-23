@@ -85,6 +85,8 @@ def _predict(arguments: argparse.Namespace) -> dict[str, Tensor]:
         return predict(model, arguments.quantization)
     index = arguments.config.with_name(_INDEX)
     if not index.exists():
+        # A model in several files would get the wrong types for some layers, so say so.
+        sys.stderr.write(f"nanse: no {index}, so the model is taken to be one safetensors file\n")
         return predict_legacy(model, arguments.quantization)
     weight_map = _load(index).get("weight_map")
     if weight_map is None:
