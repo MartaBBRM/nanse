@@ -82,7 +82,7 @@ def test_every_tensor_of_a_file_made_by_the_same_llama_cpp(path: Path) -> None:
 
 @pytest.mark.parametrize("label", _LABELS)
 @pytest.mark.parametrize("path", _MODELS, ids=[path.stem for path in _MODELS])
-def test_the_size_of_a_published_file(path: Path, label: str) -> None:
+def test_the_bytes_of_the_tensors_of_a_published_file(path: Path, label: str) -> None:
     model = json.loads(path.read_text())
     predicted = predict(Architecture.from_config(model["config"]), label)
     published = _published(model, label)
