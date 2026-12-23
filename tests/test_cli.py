@@ -144,6 +144,18 @@ class TestPredict:
             for name, tensor in json.loads(out)["tensors"].items()
         } == expected
 
+    @pytest.mark.xfail(strict=True, reason="red: says nothing")
+    def test_an_older_file_without_an_index_says_one_file_is_assumed(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        config = _model_folder(tmp_path, "SmolLM2-135M-Instruct", index=False)
+        status, _, err = _run(capsys, "predict", str(config), "Q4_K_M", "--legacy")
+        index = tmp_path / "model.safetensors.index.json"
+        assert (status, err) == (
+            0,
+            f"nanse: no {index}, so the model is taken to be one safetensors file\n",
+        )
+
 
 class TestErrors:
     @pytest.mark.parametrize(
