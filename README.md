@@ -1,5 +1,7 @@
 # Nanse
 
+[![DOI](https://zenodo.org/badge/github/1506850106.svg)](https://doi.org/10.5281/zenodo.25561532)
+
 Predict the type, shape and bytes of every tensor of a llama.cpp GGUF file from a
 model's `config.json`, before the file exists.
 
