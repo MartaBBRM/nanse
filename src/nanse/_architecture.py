@@ -165,7 +165,7 @@ class Architecture:
             raise InvalidModelError(msg)
 
     def _check_rows(self) -> None:
-        """Refuse a matrix of one row, which llama.cpp runs but whose type Nanse cannot tell."""
+        """Refuse a matrix of one row, whose type in the quantized file Nanse cannot tell."""
         # ggml_n_dims takes such a matrix for a vector, which llama-quantize leaves in the
         # type it was converted to, F16 or BF16, and a config does not say which.
         for length, size in (
