@@ -135,8 +135,9 @@ Tensor types and their sizes are those of llama.cpp at commit `71cc0a444`.
 - Sizes are whole numbers of bytes, from the shape of each tensor and the block size of
   its type; bits per weight are worked out from them only to be shown.
 - A size is the bytes of the tensors, not of the whole file. The file also holds its
-  header, above all the tokenizer, which Nanse does not predict: 1,790,528 bytes more
-  for SmolLM2-135M in Q4_K_M (1.7%), 7,833,888 for Llama-3.2-1B (1.0%).
+  header, above all the tokenizer, and padding that aligns each tensor to 32 bytes,
+  which Nanse does not predict: 1,790,528 bytes more for SmolLM2-135M in Q4_K_M (1.7%),
+  7,833,888 for Llama-3.2-1B (1.0%).
 - A prediction follows llama.cpp at commit `71cc0a444`, quantizing a GGUF file in F16 or
   BF16 made by its own converter, with no options; an importance matrix does not change
   the types of these labels. Options that choose types, such as `--tensor-type`,
