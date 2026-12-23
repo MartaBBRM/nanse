@@ -153,8 +153,9 @@ Tensor types and their sizes are those of llama.cpp at commit `71cc0a444`.
   README or the name of its folder, which a config does not show; such a model gets a
   `cls.output.weight` that Nanse does not predict.
 - A model llama.cpp cannot load or run is refused too: more than 512 layers, heads that
-  do not split evenly over the key-value heads, a tensor of more than 2**63 - 1 weights,
-  or a length of 1 that makes a matrix of one row, which llama.cpp does not quantize.
+  do not split evenly over the key-value heads, or a tensor of more than 2**63 - 1
+  weights. So is a length of 1, which makes a matrix of one row: llama.cpp runs it, but
+  leaves it in the type it was converted to, F16 or BF16, which a config does not say.
 - It predicts the tensors of a file, not the memory a model takes when it runs: the KV
   cache and the buffers for computing grow with the context and are not counted.
 - `read_gguf` reads only the header. It checks the header and the layout of the data as

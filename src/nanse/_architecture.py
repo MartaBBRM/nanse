@@ -56,8 +56,9 @@ _CLASSES = {
 # over the heads.
 _OWN_KEY_VALUE_HEADS = {"mistral", "qwen2", "qwen3", "gemma2"}
 _OWN_HEAD_LENGTH = {"qwen3", "gemma2"}
-# Biases the converter writes when the config asks for them; qwen2 has its attention
-# biases whatever the config says.
+# Flags that ask the converter for biases. Not every type heeds both (mistral heeds
+# neither; qwen2, qwen3 and gemma2 no mlp_bias), but Nanse refuses either one, to be
+# safe. qwen2 has its attention biases whatever the config says.
 _BIASES = ("attention_bias", "mlp_bias")
 _ALWAYS_BIASED = {"qwen2": "attention_bias"}
 # Words in _name_or_path by which the converter knows a Qwen3 reranker (conversion/qwen.py).
@@ -87,7 +88,8 @@ class Architecture:
         TypeError: A size is not an int, or a flag not a bool.
         InvalidModelError: The model type is not one Nanse knows, a size is not positive,
             there are more than 512 layers, the heads do not split evenly over the
-            key-value heads, or a tensor would hold more than 2**63 - 1 weights.
+            key-value heads, a tensor would hold more than 2**63 - 1 weights, or a
+            length of 1 makes a matrix of one row.
 
     Example:
         >>> config = {"architectures": ["LlamaForCausalLM"], "model_type": "llama",
@@ -112,9 +114,10 @@ class Architecture:
     rope_factors: bool
 
     def __post_init__(self) -> None:
-        """Check the model type, the sizes and the flags, then the limits of llama.cpp."""
+        """Check the model type, sizes and flags, the limits of llama.cpp, and one-row matrices."""
         self._check_values()
         self._check_limits()
+        self._check_rows()
 
     def _check_values(self) -> None:
         """Check the model type, that sizes are positive ints, and that flags are bools."""
@@ -159,7 +162,11 @@ class Architecture:
                 " more than the 2**63 - 1 llama.cpp counts"
             )
             raise InvalidModelError(msg)
-        # ggml_n_dims takes a matrix of one row for a vector, which is not quantized.
+
+    def _check_rows(self) -> None:
+        """Refuse a matrix of one row, which llama.cpp runs but whose type Nanse cannot tell."""
+        # ggml_n_dims takes such a matrix for a vector, which llama-quantize leaves in the
+        # type it was converted to, F16 or BF16, and a config does not say which.
         for length, size in (
             ("the embedding", self.embedding),
             ("the vocabulary", self.vocabulary),
@@ -182,7 +189,10 @@ class Architecture:
             TypeError: The config is not a mapping.
             InvalidModelError: The config lacks a size, gives one that is not a positive
                 whole number, is of a model type Nanse does not know, or names a class
-                other than the one Nanse reads for its model type.
+                other than the one Nanse reads for its model type; or Nanse could only
+                guess its tensors: it asks for biases, leaves out num_key_value_heads or
+                head_dim where transformers has a default of its own, or looks like a
+                Qwen3 reranker's. Its sizes are then checked as by Architecture.
         """
         if not isinstance(config, Mapping):
             msg = f"the config must be a mapping, such as a dict, not {type_name(config)}"
