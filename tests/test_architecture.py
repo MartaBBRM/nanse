@@ -349,12 +349,13 @@ class TestWhatNanseDoesNotGuess:
     @pytest.mark.parametrize(
         "name", ["Qwen/Qwen3-Reranker-0.6B", "/models/qwen3-reranker-4b", "Qwen3-VL-Reranker-2B"]
     )
+    @pytest.mark.xfail(strict=True, raises=AssertionError, reason="red: says it is one")
     def test_a_qwen3_reranker(self, name: str) -> None:
         with pytest.raises(InvalidModelError) as error:
             Architecture.from_config(_config(model_type="qwen3", _name_or_path=name))
         assert str(error.value) == (
-            "the config is of a Qwen3 reranker, which llama.cpp converts with more tensors"
-            " than Nanse predicts"
+            "the config looks like a Qwen3 reranker's, which llama.cpp may convert with"
+            " more tensors than Nanse predicts"
         )
 
     def test_a_qwen3_named_otherwise(self) -> None:
