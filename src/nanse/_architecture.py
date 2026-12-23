@@ -61,7 +61,8 @@ _OWN_HEAD_LENGTH = {"qwen3", "gemma2"}
 # safe. qwen2 has its attention biases whatever the config says.
 _BIASES = ("attention_bias", "mlp_bias")
 _ALWAYS_BIASED = {"qwen2": "attention_bias"}
-# Words in _name_or_path by which the converter knows a Qwen3 reranker (conversion/qwen.py).
+# Words in _name_or_path that suggest a Qwen3 reranker. The converter does not read that
+# key: it knows a reranker by the name of its folder or its README (conversion/qwen.py).
 _RERANKERS = ("qwen3-reranker", "qwen3-vl-reranker")
 # Gemma 2 ties the output to the token embedding whatever the config says; for the other
 # types, transformers leaves them untied unless tie_word_embeddings says otherwise.
@@ -322,8 +323,8 @@ def _check_not_guessed(config: Mapping[str, object], model_type: str) -> None:
         and any(reranker in name.lower() for reranker in _RERANKERS)
     ):
         msg = (
-            "the config is of a Qwen3 reranker, which llama.cpp converts with more tensors"
-            " than Nanse predicts"
+            "the config looks like a Qwen3 reranker's, which llama.cpp may convert with"
+            " more tensors than Nanse predicts"
         )
         raise InvalidModelError(msg)
 

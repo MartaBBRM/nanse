@@ -148,10 +148,10 @@ Tensor types and their sizes are those of llama.cpp at commit `71cc0a444`.
   Any other config is refused with `InvalidModelError`, never guessed at, and so is one
   whose tensors Nanse could only guess: biases asked for with `attention_bias` or
   `mlp_bias` (qwen2's own attention biases are predicted), `num_key_value_heads` or
-  `head_dim` left out where transformers would fill in a default of its own, or a Qwen3
-  reranker named as one in `_name_or_path`. The converter also knows a reranker by its
-  README or the name of its folder, which a config does not show; such a model gets a
-  `cls.output.weight` that Nanse does not predict.
+  `head_dim` left out where transformers would fill in a default of its own, or a config
+  whose `_name_or_path` looks like a Qwen3 reranker's. The converter knows a reranker by
+  the name of its folder or its README, which a config does not show; such a model gets
+  a `cls.output.weight` that Nanse does not predict.
 - A model llama.cpp cannot load or run is refused too: more than 512 layers, heads that
   do not split evenly over the key-value heads, or a tensor of more than 2**63 - 1
   weights. So is a length of 1, which makes a matrix of one row: llama.cpp runs it, but
